@@ -1,0 +1,452 @@
+{
+  "schema": "smallsort-cal2-v1",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "base": [
+    "dab03cf510df5c35141cde49f1368b1242f5035e",
+    "7fd542ad59723ff2beeacb9632fb0568e81b0655"
+  ],
+  "tool": [
+    "9834c96ce90ff57d8495416530b080dc3d52ce25",
+    "938e9932cb2127239afb4f093f6302652c053398"
+  ],
+  "overlay": [
+    "043a1f19f9d36eb1666979f97b8e7e483ab41c5e",
+    "1361a0da67b9bd21fc7c77a941582d0fd17b9a8d"
+  ],
+  "q_pilot_source": "6518a69cbe3cd70c03cea07ae64305aeba5104fb",
+  "overlay_bundle_sha256": "747bed56fb2c137caf90dadc52802b42406840f9240dda3f58a370a33662a481",
+  "limits": {
+    "job_seconds": 13500,
+    "setup_seconds": 2700,
+    "overlay_compile_seconds": 180,
+    "batch_seconds": 600,
+    "post_attestation_seconds": 120,
+    "finalize_seconds": 720,
+    "reserve_seconds": 540,
+    "launch_headroom_seconds": 10,
+    "projection_bytes": 4194304,
+    "artifact_bytes": 100663296,
+    "Linux": {
+      "singleton_kib": 10485760,
+      "reserve_kib": 2097152,
+      "singletons_seconds": 4320
+    },
+    "Darwin": {
+      "singleton_kib": 5767168,
+      "batch_kib": 5767168,
+      "reserve_kib": 1310720,
+      "singletons_seconds": 3300,
+      "discovery_kib": 7340032,
+      "setup_seconds": 3900
+    }
+  },
+  "batch_roots": [
+    "NET-U8-N08",
+    "NET-U8-N09"
+  ],
+  "baseline": {
+    "organizer_run": "45173593629",
+    "std_sha": "dab03cf510df5c35141cde49f1368b1242f5035e",
+    "macos_partition2_job_seconds": 5128,
+    "macos_partition2_verify_step_seconds": 5106,
+    "macos_jobs1": "UNKNOWN"
+  },
+  "verify_z": [
+    "unstable-options",
+    "function-contracts",
+    "mem-predicates",
+    "float-lib",
+    "c-ffi",
+    "loop-contracts",
+    "quantifiers",
+    "stubbing"
+  ],
+  "roster": {
+    "Linux": [
+      {
+        "id": "NET-U8-N08",
+        "seconds": 300,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_net_u8_n08",
+        "unwind": 40,
+        "check": null,
+        "replace": [],
+        "covers": [
+          "CAL1 u8 equal keys in input",
+          "CAL1 u8 input has ascent and descent",
+          "CAL1 actual network comparator executed",
+          "CAL1 actual network returns",
+          "CAL1 N8 insertion-only route returns"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "NET-U8-N09",
+        "seconds": 300,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_net_u8_n09",
+        "unwind": 40,
+        "check": null,
+        "replace": [],
+        "covers": [
+          "CAL1 u8 equal keys in input",
+          "CAL1 u8 input has ascent and descent",
+          "CAL1 actual network comparator executed",
+          "CAL1 actual network returns",
+          "CAL1 N9 sort9 route returns"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "S13-N13-OB12",
+        "seconds": 1080,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1::nm_sort13_left_len13",
+        "unwind": 36,
+        "check": "sort13_optimal",
+        "replace": [],
+        "covers": [
+          "CAL1 q actual comparator executed",
+          "NM_S13_L13_MIXED_THRESHOLD",
+          "NM_S13_L13_THRESHOLD_TIES",
+          "NM_S13_L13_Q_ZERO",
+          "NM_S13_L13_Q_MAX",
+          "NM_S13_L13_Q_ABSENT",
+          "NM_S13_L13_INPUT_INVERSION",
+          "NM_S13_L13_MIXED_ORDER",
+          "NM_S13_L13_USEFUL_RETURN"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "S13-N13-OB11",
+        "seconds": 1080,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1::nm_sort13_left_len13",
+        "unwind": 36,
+        "check": "sort13_optimal",
+        "replace": [],
+        "covers": [
+          "CAL1 q actual comparator executed",
+          "NM_S13_L13_MIXED_THRESHOLD",
+          "NM_S13_L13_THRESHOLD_TIES",
+          "NM_S13_L13_Q_ZERO",
+          "NM_S13_L13_Q_MAX",
+          "NM_S13_L13_Q_ABSENT",
+          "NM_S13_L13_INPUT_INVERSION",
+          "NM_S13_L13_MIXED_ORDER",
+          "NM_S13_L13_USEFUL_RETURN"
+        ],
+        "object_bits": 11
+      },
+      {
+        "id": "MERGE-N32-BELOW-OB12",
+        "seconds": 780,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1::mw_merge_n32",
+        "unwind": 36,
+        "check": "bidirectional_merge",
+        "replace": [],
+        "covers": [
+          "CAL1 q actual comparator executed",
+          "MW_MERGE_Q_ZERO",
+          "MW_MERGE_Q_MAX",
+          "MW_MERGE_SPLIT_Q",
+          "MW_MERGE_CROSS_HALF_TIE",
+          "MW_MERGE_N32_INTERLEAVED_HALVES",
+          "MW_MERGE_Q_ABSENT",
+          "MW_MERGE_N32_BELOW32",
+          "MW_MERGE_N32_BELOW0",
+          "MW_MERGE_N32_USEFUL_RETURN"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "MERGE-N32-MASK-OB12",
+        "seconds": 780,
+        "cfg": [
+          "kani_smallsort_cal1",
+          "kani_smallsort_cal2_merge_mask"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1::mw_merge_n32",
+        "unwind": 36,
+        "check": "bidirectional_merge",
+        "replace": [],
+        "covers": [
+          "CAL1 q actual comparator executed",
+          "MW_MERGE_Q_ZERO",
+          "MW_MERGE_Q_MAX",
+          "MW_MERGE_SPLIT_Q",
+          "MW_MERGE_CROSS_HALF_TIE",
+          "MW_MERGE_N32_INTERLEAVED_HALVES",
+          "MW_MERGE_Q_ABSENT",
+          "MW_MERGE_N32_BELOW32",
+          "MW_MERGE_N32_BELOW0",
+          "MW_MERGE_N32_USEFUL_RETURN"
+        ],
+        "object_bits": 12
+      }
+    ],
+    "Darwin": [
+      {
+        "id": "NET-U8-N08",
+        "seconds": 300,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_net_u8_n08",
+        "unwind": 40,
+        "check": null,
+        "replace": [],
+        "covers": [
+          "CAL1 u8 equal keys in input",
+          "CAL1 u8 input has ascent and descent",
+          "CAL1 actual network comparator executed",
+          "CAL1 actual network returns",
+          "CAL1 N8 insertion-only route returns"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "NET-U8-N09",
+        "seconds": 300,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_net_u8_n09",
+        "unwind": 40,
+        "check": null,
+        "replace": [],
+        "covers": [
+          "CAL1 u8 equal keys in input",
+          "CAL1 u8 input has ascent and descent",
+          "CAL1 actual network comparator executed",
+          "CAL1 actual network returns",
+          "CAL1 N9 sort9 route returns"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "NET-N25",
+        "seconds": 480,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1::compact_network_n25_actual_insert",
+        "unwind": 36,
+        "check": null,
+        "replace": [
+          "sort9_optimal",
+          "sort13_optimal",
+          "bidirectional_merge"
+        ],
+        "covers": [
+          "CAL1 q actual comparator executed",
+          "MW_NETWORK_MIXED_THRESHOLD",
+          "MW_NETWORK_THRESHOLD_TIES",
+          "MW_NETWORK_Q_ZERO",
+          "MW_NETWORK_Q_MAX",
+          "MW_NETWORK_Q_ABSENT",
+          "MW_NETWORK_N25_MIXED_ORDER",
+          "MW_NETWORK_USEFUL_RETURN"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "NET-U64-N13",
+        "seconds": 720,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_net_u64_n13",
+        "unwind": 40,
+        "check": null,
+        "replace": [],
+        "covers": [
+          "CAL1 full-width u64 equal keys in input",
+          "CAL1 full-width u64 input has ascent and descent",
+          "CAL1 actual network comparator executed",
+          "CAL1 actual network returns",
+          "CAL1 N13 sort13 route returns"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "MERGE-N32",
+        "seconds": 780,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1::mw_merge_n32",
+        "unwind": 36,
+        "check": "bidirectional_merge",
+        "replace": [],
+        "covers": [
+          "CAL1 q actual comparator executed",
+          "MW_MERGE_Q_ZERO",
+          "MW_MERGE_Q_MAX",
+          "MW_MERGE_SPLIT_Q",
+          "MW_MERGE_CROSS_HALF_TIE",
+          "MW_MERGE_N32_INTERLEAVED_HALVES",
+          "MW_MERGE_Q_ABSENT",
+          "MW_MERGE_N32_BELOW32",
+          "MW_MERGE_N32_BELOW0",
+          "MW_MERGE_N32_USEFUL_RETURN"
+        ],
+        "object_bits": 12
+      },
+      {
+        "id": "GEN-N16-SMALL",
+        "seconds": 720,
+        "cfg": [
+          "kani_smallsort_cal1"
+        ],
+        "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_gen_u64_n16_small",
+        "unwind": 96,
+        "check": null,
+        "replace": [],
+        "covers": [
+          "CAL1 general equal keys in input",
+          "CAL1 general input has ascent and descent",
+          "CAL1 actual general comparator executed",
+          "CAL1 actual small_sort_general returns",
+          "CAL1 general N16 two-sort8 branch returns"
+        ],
+        "object_bits": 12
+      }
+    ]
+  },
+  "n25_status": "CONDITIONAL_REPLACE",
+  "unmeasured_providers": [
+    "slice::sort::shared::smallsort::verify::cal1::cal1_provider_sort9_n12",
+    "slice::sort::shared::smallsort::verify::cal1::cal1_provider_merge_n25"
+  ],
+  "cal1_overlay": [
+    "080a0104159fd04b6764a24f8538a97588f6612e",
+    "96f95b8082983b57f203b0e3e12151552dba0f76"
+  ],
+  "darwin_excluded": [
+    {
+      "id": "S13-N13",
+      "seconds": 1080,
+      "cfg": [
+        "kani_smallsort_cal1"
+      ],
+      "selector": "slice::sort::shared::smallsort::verify::cal1::nm_sort13_left_len13",
+      "unwind": 36,
+      "check": "sort13_optimal",
+      "replace": [],
+      "covers": [
+        "CAL1 q actual comparator executed",
+        "NM_S13_L13_MIXED_THRESHOLD",
+        "NM_S13_L13_THRESHOLD_TIES",
+        "NM_S13_L13_Q_ZERO",
+        "NM_S13_L13_Q_MAX",
+        "NM_S13_L13_Q_ABSENT",
+        "NM_S13_L13_INPUT_INVERSION",
+        "NM_S13_L13_MIXED_ORDER",
+        "NM_S13_L13_USEFUL_RETURN"
+      ],
+      "object_bits": 12
+    },
+    {
+      "id": "S13-N17",
+      "seconds": 1080,
+      "cfg": [
+        "kani_smallsort_cal1"
+      ],
+      "selector": "slice::sort::shared::smallsort::verify::cal1::nm_sort13_left_len17",
+      "unwind": 36,
+      "check": "sort13_optimal",
+      "replace": [],
+      "covers": [
+        "CAL1 q actual comparator executed",
+        "NM_S13_L17_MIXED_THRESHOLD",
+        "NM_S13_L17_THRESHOLD_TIES",
+        "NM_S13_L17_Q_ZERO",
+        "NM_S13_L17_Q_MAX",
+        "NM_S13_L17_Q_ABSENT",
+        "NM_S13_L17_INPUT_INVERSION",
+        "NM_S13_L17_MIXED_ORDER",
+        "NM_S13_L17_USEFUL_RETURN"
+      ],
+      "object_bits": 12
+    },
+    {
+      "id": "S13-N32-R",
+      "seconds": 1080,
+      "cfg": [
+        "kani_smallsort_cal1"
+      ],
+      "selector": "slice::sort::shared::smallsort::verify::cal1::mw_sort13_right_b17_len16",
+      "unwind": 36,
+      "check": "sort13_optimal",
+      "replace": [],
+      "covers": [
+        "CAL1 q actual comparator executed",
+        "MW_S13_R_B17_L16_MIXED_THRESHOLD",
+        "MW_S13_R_B17_L16_THRESHOLD_TIES",
+        "MW_S13_R_B17_L16_Q_ZERO",
+        "MW_S13_R_B17_L16_Q_MAX",
+        "MW_S13_R_B17_L16_Q_ABSENT",
+        "MW_S13_R_B17_L16_INPUT_INVERSION",
+        "MW_S13_R_B17_L16_MIXED_ORDER",
+        "MW_S13_R_B17_L16_USEFUL_RETURN"
+      ],
+      "object_bits": 12
+    },
+    {
+      "id": "NET-U64-N32",
+      "seconds": 1080,
+      "cfg": [
+        "kani_smallsort_cal1"
+      ],
+      "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_net_u64_n32",
+      "unwind": 96,
+      "check": null,
+      "replace": [],
+      "covers": [
+        "CAL1 full-width u64 equal keys in input",
+        "CAL1 full-width u64 input has ascent and descent",
+        "CAL1 actual network comparator executed",
+        "CAL1 actual network returns",
+        "CAL1 N32 sort13 halves, merge, and copy-back return"
+      ],
+      "object_bits": 12
+    },
+    {
+      "id": "GEN-N16-WIDE",
+      "seconds": 720,
+      "cfg": [
+        "kani_smallsort_cal1"
+      ],
+      "selector": "slice::sort::shared::smallsort::verify::cal1_direct::cal1_gen_wide_n16",
+      "unwind": 96,
+      "check": null,
+      "replace": [],
+      "covers": [
+        "CAL1 general equal keys in input",
+        "CAL1 general input has ascent and descent",
+        "CAL1 actual general comparator executed",
+        "CAL1 actual small_sort_general returns",
+        "CAL1 general N16 two-sort4 branch returns for 24-byte values"
+      ],
+      "object_bits": 12
+    }
+  ]
+}

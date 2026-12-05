@@ -1,0 +1,1965 @@
+{
+  "schema": "smallsort-rev2-fallback-n8-lenform-lean-v1",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "ledger": "Item 2",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "base": [
+    "791b83df97499363218aac418cc6055f3856a812",
+    "ee5ae2e4d5d2166943cb3b50957faad7e2b4a7b6"
+  ],
+  "base_parents": [
+    "7c81693d8c9574436c98766edce57ac51d26a1d1",
+    "f94155ef2983580c9c012740b75793df2922d2e5"
+  ],
+  "smallsort_blob": "73e28985803ad6999e76395819df29fda6300c26",
+  "tool": [
+    "87c87010eda7797d7fa14033ca68bcbe17184a63",
+    "dc193aee93e8b6f2764ae49705337d62e5611540"
+  ],
+  "cbmc": "6.11.0",
+  "overlay": [
+    "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+    "5458ea4372169b2533471db8c0715011fb18c198"
+  ],
+  "overlay_chain": [
+    [
+      "c66fd4f3cbc1c570f74511e78ec0e4e842ce7777",
+      "59041df53b22eaea23ba85ed148dd179e1efdf2f"
+    ],
+    [
+      "1bf4ab1e439f9cc08eb4a2381205a1f5ca0d5abf",
+      "c70116fffe6d691cada81889f893db1f1b51b272"
+    ],
+    [
+      "7268a1a0ed0274fa0607a342c93c874c9fd3c438",
+      "1664bd88eab73ef5b8d0ce74b428b1a06dab11b6"
+    ],
+    [
+      "1c20bfe6b012b554f347e8eaacc6971e3de0def8",
+      "874d72877eb5a109c0a0163d32af6955cca49c64"
+    ]
+  ],
+  "overlay_bundle_sha256": "f5f957cedd2845d585dd83e85ec5fd330759331277e885661fe4dad400d89d3c",
+  "cfg": [
+    "kani_smallsort_fallback_n8",
+    "kani_smallsort_insert_tail_lenform"
+  ],
+  "replace_target": "core::slice::sort::shared::smallsort::insert_tail",
+  "insert_tail_contract": {
+    "target": "core::slice::sort::shared::smallsort::insert_tail",
+    "file": "library/core/src/slice/sort/shared/smallsort.rs",
+    "cfg": [
+      "kani_smallsort_fallback_n8",
+      "kani_smallsort_insert_tail_lenform"
+    ],
+    "header_line": 728,
+    "clauses": [
+      {
+        "kind": "requires",
+        "lines": [
+          686,
+          697
+        ]
+      },
+      {
+        "kind": "modifies",
+        "lines": [
+          706,
+          712
+        ]
+      },
+      {
+        "kind": "requires",
+        "lines": [
+          714,
+          719
+        ]
+      },
+      {
+        "kind": "ensures",
+        "lines": [
+          720,
+          727
+        ]
+      }
+    ],
+    "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+  },
+  "leaf_gate": {
+    "leaves": [
+      "n8_leaf_r7_check_lenform",
+      "n8_leaf_r1_check_lenform",
+      "n8_leaf_r2_check_lenform",
+      "n8_leaf_r3_check_lenform",
+      "n8_leaf_r4_check_lenform",
+      "n8_leaf_r5_check_lenform",
+      "n8_leaf_r6_check_lenform"
+    ],
+    "rels": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "target": "core::slice::sort::shared::smallsort::insert_tail",
+    "contract_sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c",
+    "cfg": [
+      "kani_smallsort_fallback_n8",
+      "kani_smallsort_insert_tail_lenform"
+    ],
+    "overlay": [
+      "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+      "5458ea4372169b2533471db8c0715011fb18c198"
+    ]
+  },
+  "verify_z": [
+    "unstable-options",
+    "function-contracts",
+    "mem-predicates",
+    "float-lib",
+    "c-ffi",
+    "loop-contracts",
+    "quantifiers",
+    "stubbing"
+  ],
+  "flags": [
+    "--exact",
+    "--jobs=1",
+    "--no-assert-contracts"
+  ],
+  "solver": "cadical",
+  "uninit_checks": false,
+  "validity_checks": false,
+  "limits": {
+    "job_seconds": 7200,
+    "setup_seconds": 3000,
+    "overlay_compile_seconds": 180,
+    "post_attestation_seconds": 120,
+    "finalize_seconds": 720,
+    "reserve_seconds": 540,
+    "launch_headroom_seconds": 10,
+    "projection_bytes": 4194304,
+    "artifact_bytes": 100663296,
+    "singleton_kib": 4194304,
+    "setup_kib": 10485760,
+    "reserve_kib": 2097152,
+    "singleton_seconds": 205,
+    "cold_wall_seconds": 180,
+    "acceptance_vt_seconds": 120,
+    "inspector_seconds": 45,
+    "inspector_stdout_bytes": 67108864,
+    "inspector_stderr_bytes": 1048576,
+    "inspector_excerpt_bytes": 1048576
+  },
+  "roster": [
+    {
+      "id": "n8_leaf_r7_check_lenform",
+      "slot": "N8-LEAF-R7-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r7_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 8,
+        "rel": [
+          7,
+          7
+        ],
+        "offset": 7
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 7
+      }
+    },
+    {
+      "id": "n8_leaf_r1_check_lenform",
+      "slot": "N8-LEAF-R1-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r1_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 2,
+        "rel": [
+          1,
+          1
+        ],
+        "offset": 1
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 1
+      }
+    },
+    {
+      "id": "n8_leaf_r2_check_lenform",
+      "slot": "N8-LEAF-R2-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r2_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 3,
+        "rel": [
+          2,
+          2
+        ],
+        "offset": 2
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 2
+      }
+    },
+    {
+      "id": "n8_leaf_r3_check_lenform",
+      "slot": "N8-LEAF-R3-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r3_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 4,
+        "rel": [
+          3,
+          3
+        ],
+        "offset": 3
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 3
+      }
+    },
+    {
+      "id": "n8_leaf_r4_check_lenform",
+      "slot": "N8-LEAF-R4-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r4_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 5,
+        "rel": [
+          4,
+          4
+        ],
+        "offset": 4
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 4
+      }
+    },
+    {
+      "id": "n8_leaf_r5_check_lenform",
+      "slot": "N8-LEAF-R5-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r5_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 6,
+        "rel": [
+          5,
+          5
+        ],
+        "offset": 5
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 5
+      }
+    },
+    {
+      "id": "n8_leaf_r6_check_lenform",
+      "slot": "N8-LEAF-R6-CHECK-LENFORM",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_leaf_r6_check_lenform",
+      "role": "Check",
+      "check": "insert_tail",
+      "replace": [],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 leaf lenform checked insert_tail returns",
+        "REV2_N8 leaf lenform early return",
+        "REV2_N8 leaf lenform shifts tail to begin",
+        "REV2_N8 leaf lenform equal keys with different words"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "leaf_lenform_check",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 7,
+        "rel": [
+          6,
+          6
+        ],
+        "offset": 6
+      },
+      "anchors": [
+        {
+          "name": "active_ensures",
+          "file": "smallsort.rs",
+          "lines": [
+            720,
+            727
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_post(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            629,
+            629
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "region",
+          "file": "fallback_n8.rs",
+          "lines": [
+            630,
+            630
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGION",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_before",
+          "file": "fallback_n8.rs",
+          "lines": [
+            219,
+            219
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_BEFORE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "remainder_after_tail",
+          "file": "fallback_n8.rs",
+          "lines": [
+            224,
+            224
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_REMAINDER_AFTER_TAIL_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "canary_after",
+          "file": "fallback_n8.rs",
+          "lines": [
+            225,
+            225
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_CANARY_AFTER_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "probe_unchanged",
+          "file": "fallback_n8.rs",
+          "lines": [
+            226,
+            226
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_PROBE_UNCHANGED",
+          "marker": null,
+          "function": "assert_frame",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "registered_begin",
+          "file": "fallback_n8.rs",
+          "lines": [
+            634,
+            634
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_LEAF_LENFORM_REGISTERED_BEGIN_UNCHANGED",
+          "marker": null,
+          "function": "n8_leaf_lenform",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": true,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "leaf",
+        "rel": 6
+      }
+    },
+    {
+      "id": "n8_fallback_original_lenform_lean",
+      "slot": "N8-FALLBACK-ORIGINAL-LENFORM-LEAN",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_fallback_original_lenform_lean",
+      "role": "Original",
+      "check": null,
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 fallback original lean returns",
+        "REV2_N8 fallback sorted input returns",
+        "REV2_N8 fallback strictly descending input returns",
+        "REV2_N8 fallback duplicate input returns",
+        "REV2_N8 fallback equal keys with different words return"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "fallback_lenform_original_lean",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 8,
+        "rel": [
+          1,
+          7
+        ],
+        "offset": 1
+      },
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            686,
+            697
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            714,
+            719
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            815,
+            815
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_FALLBACK_ORIGINAL_LEAN_CONTRACT_ACTIVE",
+          "marker": null,
+          "function": "n8_fallback_original_lenform_lean",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "regions",
+          "file": "fallback_n8.rs",
+          "lines": [
+            816,
+            816
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_FALLBACK_ORIGINAL_LEAN_REGIONS",
+          "marker": null,
+          "function": "n8_fallback_original_lenform_lean",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "post",
+          "file": "fallback_n8.rs",
+          "lines": [
+            820,
+            828
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_FALLBACK_ORIGINAL_LEAN_POST",
+          "marker": null,
+          "function": "n8_fallback_original_lenform_lean",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": false,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "after_leaves"
+      }
+    },
+    {
+      "id": "n8_fallback_lean_corrupt_low_bit",
+      "slot": "N8-FALLBACK-LEAN-CORRUPT-LOW-BIT",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n8_fallback_lean_corrupt_low_bit",
+      "role": "Original",
+      "check": null,
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "stubs": [],
+      "covers": [
+        "REV2_N8 fallback lean control returns"
+      ],
+      "overlay": [
+        "9171f0ebd4ca2dab034a90557f4a25a9c40184fd",
+        "5458ea4372169b2533471db8c0715011fb18c198"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n8",
+        "kani_smallsort_insert_tail_lenform"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "fallback_lenform_lean_multiplicity_control",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "FAILED",
+      "assertion_label": "REV2_N8_FALLBACK_LEAN_FULL_MULTIPLICITY",
+      "geometry": {
+        "backing": 10,
+        "base": 1,
+        "length": 8,
+        "rel": [
+          1,
+          7
+        ],
+        "offset": 1
+      },
+      "anchors": [
+        {
+          "name": "multiplicity_failure",
+          "file": "fallback_n8.rs",
+          "lines": [
+            894,
+            894
+          ],
+          "class": "assertion",
+          "description": "REV2_N8_FALLBACK_LEAN_FULL_MULTIPLICITY",
+          "marker": null,
+          "function": "n8_fallback_lean_corrupt_low_bit",
+          "status": "FAILURE"
+        },
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            686,
+            697
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            714,
+            719
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS"
+        },
+        {
+          "name": "input_premise",
+          "file": "fallback_n8.rs",
+          "lines": [
+            849,
+            852
+          ],
+          "class": "assertion",
+          "description": "REV2_N8 fallback lean control input premise",
+          "marker": null,
+          "function": "n8_fallback_lean_corrupt_low_bit",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "activation",
+          "file": "fallback_n8.rs",
+          "lines": [
+            857,
+            857
+          ],
+          "class": "assertion",
+          "description": "REV2_N8 fallback lean control contract active",
+          "marker": null,
+          "function": "n8_fallback_lean_corrupt_low_bit",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "before_corruption",
+          "file": "fallback_n8.rs",
+          "lines": [
+            861,
+            869
+          ],
+          "class": "assertion",
+          "description": "REV2_N8 fallback lean control post before corruption",
+          "marker": null,
+          "function": "n8_fallback_lean_corrupt_low_bit",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "corruption_keeps_frame",
+          "file": "fallback_n8.rs",
+          "lines": [
+            886,
+            893
+          ],
+          "class": "assertion",
+          "description": "REV2_N8 fallback lean control corruption keeps key, order and canaries",
+          "marker": null,
+          "function": "n8_fallback_lean_corrupt_low_bit",
+          "status": "SUCCESS"
+        }
+      ],
+      "require_assigns": false,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 791,
+        "base_line": 724,
+        "loop_lines": [
+          788,
+          794
+        ],
+        "base_loop_lines": [
+          721,
+          727
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "cfg": [
+          "kani_smallsort_fallback_n8",
+          "kani_smallsort_insert_tail_lenform"
+        ],
+        "header_line": 728,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              686,
+              697
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              706,
+              712
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              714,
+              719
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              720,
+              727
+            ]
+          }
+        ],
+        "sha256": "ab46b0609867fdcfe224a0ac5ac28c4f6d99ccbb8584604221f32f12ebac174c"
+      },
+      "gate": {
+        "role": "after_leaves"
+      }
+    }
+  ]
+}
