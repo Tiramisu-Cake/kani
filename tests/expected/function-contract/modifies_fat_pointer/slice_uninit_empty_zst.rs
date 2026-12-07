@@ -26,6 +26,19 @@ unsafe fn write_units(dst: *mut ()) {
     }
 }
 
+// `stub_verified` requires a proof of each contract.
+#[kani::proof_for_contract(write_words)]
+fn words_writer() {
+    let mut words = [0u64; 2];
+    unsafe { write_words(words.as_mut_ptr(), 2) };
+}
+
+#[kani::proof_for_contract(write_units)]
+fn units_writer() {
+    let mut units = [(); 2];
+    unsafe { write_units(units.as_mut_ptr()) };
+}
+
 #[kani::proof]
 #[kani::stub_verified(write_words)]
 fn empty_dangling() {

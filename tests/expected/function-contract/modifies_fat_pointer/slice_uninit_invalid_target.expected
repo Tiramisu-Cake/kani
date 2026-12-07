@@ -6,4 +6,4 @@ Failed Checks: misaligned slice modifies target
 
 Failed Checks: slice modifies target is out of bounds
 
-Complete - 0 successfully verified harnesses, 4 failures, 4 total.
+Complete - 1 successfully verified harnesses, 4 failures, 5 total.

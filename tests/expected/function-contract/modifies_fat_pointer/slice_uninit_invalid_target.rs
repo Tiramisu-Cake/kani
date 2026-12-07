@@ -3,7 +3,7 @@
 // kani-flags: -Zfunction-contracts -Zstubbing -Zuninit-checks --default-unwind 4
 
 //! Replacing a function by its contract checks its raw slice `modifies` target before writing
-//! any element. Each harness breaks exactly one requirement of the target.
+//! any element. Each Replace harness breaks exactly one requirement of the target.
 
 use std::alloc::{Layout, alloc};
 use std::ptr;
@@ -23,6 +23,12 @@ unsafe fn backing() -> *mut u64 {
     let base = unsafe { alloc(LAYOUT) }.cast::<u64>();
     kani::assume(!base.is_null());
     base
+}
+
+// `stub_verified` requires a proof of the contract.
+#[kani::proof_for_contract(write_words)]
+fn actual_writer() {
+    unsafe { write_words(backing().add(1), 2) };
 }
 
 #[kani::proof]

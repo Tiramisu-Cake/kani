@@ -3,7 +3,8 @@
 // kani-flags: -Zfunction-contracts -Zstubbing -Zuninit-checks --default-unwind 4
 
 //! Replacing a function by its contract havocs a raw slice `modifies` target without reading
-//! the old elements, so the target may be uninitialized memory.
+//! the old elements, so the target may be uninitialized memory. The havoc initializes only the
+//! target: reading a word of the same allocation past it is still reported.
 //! <https://github.com/model-checking/kani/issues/5181>
 
 use std::alloc::{Layout, alloc, dealloc};
@@ -70,6 +71,20 @@ fn replace_uninitialized() {
         write_words(base.add(1), 2);
         let _ = read_written(base);
         kani::cover!(true, "uninitialized Replace: written words read");
+        dealloc(base.cast(), LAYOUT);
+    }
+}
+
+#[kani::proof]
+#[kani::stub_verified(write_words)]
+fn read_past_target() {
+    unsafe {
+        let base = backing();
+        write_words(base.add(1), 2);
+        let _ = read_written(base);
+        kani::cover!(true, "Replace past target: written words read");
+        // Word 3 is in the allocation but past the target, so it stays uninitialized.
+        std::hint::black_box(*base.add(3));
         dealloc(base.cast(), LAYOUT);
     }
 }
