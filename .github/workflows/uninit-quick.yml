@@ -1,0 +1,109 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# CI-only: kani5181 sketch. Builds Kani and runs the function contract suites that exercise
+# the havoc of raw slice `modifies` targets, with and without -Z uninit-checks.
+name: Uninit Quick kani5181
+on:
+  push:
+    branches:
+      - 'uninit-ci/**'
+  workflow_dispatch:
+
+env:
+  RUST_BACKTRACE: 1
+  KANI_FAIL_ON_UNEXPECTED_DESCRIPTION: "true"
+
+jobs:
+  kani5181:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@v6
+
+      - name: Source identity
+        run: |
+          git log -2 --format='%H %s'
+          sha256sum library/kani_core/src/lib.rs \
+            tests/expected/function-contract/modifies_fat_pointer/slice_uninit_*
+
+      - name: Setup Kani Dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format check
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        if: ${{ !cancelled() }}
+        run: cargo build-dev
+
+      - name: Clippy (-D warnings)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --tests -- -D warnings
+
+      # Informative: per-harness outcomes of the new regressions, ON as in their kani-flags and
+      # OFF without -Z uninit-checks. The expected-mode suites below decide pass or fail.
+      - name: Per-harness results of the kani5181 regressions (ON and OFF)
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          out="$RUNNER_TEMP/kani5181"
+          dir=tests/expected/function-contract/modifies_fat_pointer
+          for mode in on off; do
+            mkdir -p "$out/$mode"
+            flags="-Zfunction-contracts -Zstubbing --default-unwind 4"
+            [ "$mode" = on ] && flags="$flags -Zuninit-checks"
+            for f in "$dir"/slice_uninit_*.rs; do
+              n=$(basename "$f" .rs)
+              log="$out/$mode/$n.log"
+              rc=0
+              (cd "$out/$mode" && kani "$GITHUB_WORKSPACE/$f" $flags --output-format terse) \
+                > "$log" 2>&1 || rc=$?
+              echo "exit=$rc" >> "$log"
+              echo "::group::$mode $n"
+              grep -E -A1 '^Failed Checks' "$log" || true
+              grep -E '^(Checking harness|VERIFICATION|Complete -|exit=)|cover properties' "$log" || true
+              echo "::endgroup::"
+            done
+          done
+
+      - name: Upload per-harness logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kani5181-per-harness-${{ github.run_id }}
+          path: ${{ runner.temp }}/kani5181/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Suite expected function-contract/modifies_fat_pointer
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            function-contract/modifies_fat_pointer/ --no-fail-fast --timeout 2400
+
+      - name: Suite expected function-contract
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            function-contract/ --no-fail-fast --timeout 2400
+
+      - name: Suite kani FunctionContracts
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          cargo run -p compiletest --quiet -- --suite kani --mode kani \
+            FunctionContracts/ --no-fail-fast --timeout 2400
+
+      - name: Suite script-based-pre verify_std_cmd (kani_core inside core)
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          cargo run -p compiletest --quiet -- --suite script-based-pre --mode exec \
+            verify_std_cmd --no-fail-fast --timeout 2400
