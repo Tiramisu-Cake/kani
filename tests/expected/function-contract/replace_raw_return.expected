@@ -1,8 +1,8 @@
 Checking harness check_raw_tuple...
 Status: SUCCESS\
-Description: "Check cursor positions and leaf write"
+Description: "Check cursor positions and write through the modifies target"
 Status: SUCCESS\
-Description: "Check writes through its returned cursor"
+Description: "Check writes through the returned pointer into the original array"
 Status: SATISFIED\
 Description: "Check ordinary tuple after next step"
 Status: SATISFIED\
@@ -14,9 +14,9 @@ Description: "Replace ordinary tuple at return"
 Status: SATISFIED\
 Description: "Replace boundary tuple at return"
 Status: SUCCESS\
-Description: "Replace cursor positions and leaf write"
+Description: "Replace cursor positions and write through the modifies target"
 Status: SUCCESS\
-Description: "Replace writes through its returned cursor"
+Description: "Replace writes through the returned pointer into the original array"
 Status: SATISFIED\
 Description: "Replace ordinary tuple after next step"
 Status: SATISFIED\
