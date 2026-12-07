@@ -1,7 +1,8 @@
 # Copyright Kani Contributors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # CI-only: loop contract sketch for function pointer generic arguments. Builds Kani and runs the
-# whole expected loop-contract suite.
+# whole expected loop-contract suite and the other loop contract tests of the ui, script-based-pre,
+# cargo-kani and kani suites.
 name: Uninit Quick loop fnptr
 on:
   push:
@@ -80,3 +81,18 @@ jobs:
           export PATH="$(pwd)/scripts:$PATH"
           cargo run -p compiletest --quiet -- --suite expected --mode expected \
             loop-contract/ --no-fail-fast --timeout 2400
+
+      - name: Other loop contract tests
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          rc=0
+          cargo run -p compiletest --quiet -- --suite ui --mode expected \
+            loop-contract-attributes/ --no-fail-fast --timeout 2400 || rc=1
+          cargo run -p compiletest --quiet -- --suite script-based-pre --mode exec \
+            autoharness_loop_decreases --no-fail-fast --timeout 2400 || rc=1
+          cargo run -p compiletest --quiet -- --suite cargo-kani --mode cargo-kani \
+            loop-invariant-let-chain --no-fail-fast --timeout 2400 || rc=1
+          cargo run -p compiletest --quiet -- --suite kani --mode kani \
+            Quantifiers/gcd_invariant.rs --no-fail-fast --timeout 2400 || rc=1
+          exit $rc

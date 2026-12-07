@@ -6,8 +6,8 @@
 //! Check a loop contract in a generic function whose generic argument is a function pointer.
 //! The generic arguments of the function come first in the generic arguments of the closure of
 //! the loop invariant, so the function pointer must not be taken for the signature of the closure.
-//! The loop is bounded, so if the contract were not applied, the unwinding would succeed without
-//! any loop contract check.
+//! The unwinding bound of the harness keeps the harness finite when the loop contract is not
+//! applied.
 
 #![feature(proc_macro_hygiene)]
 #![feature(stmt_expr_attributes)]
