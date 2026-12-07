@@ -32,7 +32,7 @@ fn log() -> Option<&'static Mutex<Log>> {
         let file = match OpenOptions::new().append(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(error) => {
-                eprintln!("Could not create CBMC JSON phase sidecar {:?}: {error}", path);
+                eprintln!("Could not create CBMC JSON phase sidecar {path:?}: {error}");
                 return None;
             }
         };
