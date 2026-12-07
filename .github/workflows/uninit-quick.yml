@@ -134,14 +134,19 @@ jobs:
               tail -n 80 "$output"
               return 1
             fi
-            grep -E '^test result: ok[.] [1-9][0-9]* passed;' "$output" \
-              | tee "$REPORT_DIR/$label.summary"
+            local summary
+            if ! summary=$(grep -E '^test result: ok[.] [1-9][0-9]* passed;' "$output"); then
+              printf 'Suite %s had no successful summary with a positive pass count\n' "$label" >&2
+              tail -n 80 "$output" >&2
+              return 1
+            fi
+            printf '%s\n' "$summary" | tee "$REPORT_DIR/$label.summary"
           }
           run_suite output-format ui expected regular-output-format- terse-output-format-
           run_suite expected-cover expected expected cover/
           run_suite kani-cover kani kani Cover/
-          run_suite export-json json-handler exec basic-export/
-          run_suite concrete-playback script-based-pre exec concrete_playback_e2e/
+          run_suite export-json json-handler exec --exact '[exec] json-handler/basic-export'
+          run_suite concrete-playback script-based-pre exec --exact '[exec] script-based-pre/concrete_playback_e2e'
 
       - name: CBMC JSON phase receipt adapter unittests
         id: adapter
