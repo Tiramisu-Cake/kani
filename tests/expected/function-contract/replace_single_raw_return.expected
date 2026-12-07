@@ -1,0 +1,1 @@
+error: `*mut u64` doesn't implement `kani::Arbitrary`.
