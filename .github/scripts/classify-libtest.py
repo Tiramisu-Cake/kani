@@ -22,7 +22,7 @@ def main() -> int:
     if len(sys.argv) != 4:
         return fail("usage: classify-libtest.py LANE CARGO_EXIT OUTPUT_FILE")
     lane, exit_text, output_name = sys.argv[1:]
-    if lane not in {"base", "fix"}:
+    if lane not in {"base", "fix", "diag"}:
         return fail(f"unknown lane {lane!r}")
     try:
         cargo_exit = int(exit_text)
@@ -62,7 +62,7 @@ def main() -> int:
     }
 
     passed_names = set(re.findall(r"^test (\S+) \.\.\. ok$", output, re.MULTILINE))
-    if lane == "fix":
+    if lane in {"fix", "diag"}:
         accepted = cargo_exit == 0 and state == "ok" and failed == 0 and EXPECTED <= passed_names
     else:
         # Cargo exits 101 when a test binary reports failures. No other nonzero
