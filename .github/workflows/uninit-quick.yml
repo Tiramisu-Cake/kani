@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 name: Kani JSON streaming focused CI
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - uninit-ci/kani-json-streaming-base-20261208
+      - uninit-ci/kani-json-streaming-fix-20261208
 
 env:
   RUST_BACKTRACE: '1'
@@ -13,9 +16,10 @@ env:
 jobs:
   focused:
     if: >-
-      github.event_name == 'workflow_dispatch' &&
+      github.event_name == 'push' &&
       (github.ref == 'refs/heads/uninit-ci/kani-json-streaming-base-20261208' ||
-       github.ref == 'refs/heads/uninit-ci/kani-json-streaming-fix-20261208')
+       github.ref == 'refs/heads/uninit-ci/kani-json-streaming-fix-20261208' ||
+       github.ref == 'refs/heads/uninit-ci/kani-json-streaming-diag-20261208')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -37,9 +41,10 @@ jobs:
           case "$GITHUB_REF" in
             refs/heads/uninit-ci/kani-json-streaming-base-20261208) lane=base ;;
             refs/heads/uninit-ci/kani-json-streaming-fix-20261208) lane=fix ;;
+            refs/heads/uninit-ci/kani-json-streaming-diag-20261208) lane=diag ;;
             *) echo "Unsupported ref: $GITHUB_REF" >&2; exit 1 ;;
           esac
-          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_EVENT_NAME" = push
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
           echo "lane=$lane" >> "$GITHUB_OUTPUT"
@@ -50,7 +55,11 @@ jobs:
             sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
               kani-driver/src/cbmc_output_parser.rs \
               kani-driver/src/cbmc_output_parser/contract_tests.rs \
-              .github/workflows/slow-tests.yml .github/scripts/classify-libtest.py
+              .github/workflows/uninit-quick.yml .github/scripts/classify-libtest.py
+            if [[ "$lane" == diag ]]; then
+              sha256sum kani-driver/src/cbmc_json_phase.rs \
+                .github/scripts/{cbmc_json_phase_receipt,test_cbmc_json_phase_receipt}.py
+            fi
           } > "$RUNNER_TEMP/kani-json-streaming-report/source.txt"
 
       - name: Setup Kani dependencies
@@ -96,7 +105,7 @@ jobs:
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: kani-driver unit tests and exact base/fix classification
+      - name: kani-driver unit tests and lane classification
         id: unit
         if: ${{ !cancelled() && steps.clippy.outcome == 'success' }}
         env:
@@ -113,7 +122,7 @@ jobs:
 
       - name: Targeted expected and Kani output suites
         id: suites
-        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' && steps.source.outputs.lane != 'diag' }}
         env:
           REPORT_DIR: ${{ runner.temp }}/kani-json-streaming-report
         run: |
@@ -134,6 +143,15 @@ jobs:
           run_suite kani-cover kani kani Cover/
           run_suite export-json json-handler exec basic-export/
           run_suite concrete-playback script-based-pre exec concrete_playback_e2e/
+
+      - name: CBMC JSON phase receipt adapter unittests
+        id: adapter
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' && steps.source.outputs.lane == 'diag' }}
+        env:
+          REPORT_DIR: ${{ runner.temp }}/kani-json-streaming-report
+        run: |
+          python3 -B -m unittest discover -s .github/scripts -p test_cbmc_json_phase_receipt.py \
+            2>&1 | tee "$REPORT_DIR/adapter-unittests.txt"
 
       - name: Upload bounded identity and classification metadata
         id: reports
@@ -161,6 +179,7 @@ jobs:
               Clippy '${{ steps.clippy.outcome }}' \
               'Unit tests classification' '${{ steps.unit.outcome }}' \
               'Targeted suites' '${{ steps.suites.outcome }}' \
+              'Phase receipt adapter' '${{ steps.adapter.outcome }}' \
               Reports '${{ steps.reports.outcome }}'
             if [[ '${{ steps.unit.outcome }}' == success ]]; then
               cat "$RUNNER_TEMP/kani-json-streaming-report/unit-classification.json"
