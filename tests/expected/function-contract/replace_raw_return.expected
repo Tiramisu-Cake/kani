@@ -1,1 +1,36 @@
-error: `(*const u64, *const u64, *mut u64)` doesn't implement `kani::Arbitrary`.
+Checking harness check_raw_tuple...
+Status: SUCCESS\
+Description: "Check cursor positions and write through the modifies target"
+Status: SUCCESS\
+Description: "Check writes through the returned pointer into the original array"
+Status: SATISFIED\
+Description: "Check ordinary tuple after next step"
+Status: SATISFIED\
+Description: "Check boundary tuple after next step"
+
+Checking harness replace_raw_tuple...
+Status: SATISFIED\
+Description: "Replace ordinary tuple at return"
+Status: SATISFIED\
+Description: "Replace boundary tuple at return"
+Status: SUCCESS\
+Description: "Replace cursor positions and write through the modifies target"
+Status: SUCCESS\
+Description: "Replace writes through the returned pointer into the original array"
+Status: SATISFIED\
+Description: "Replace ordinary tuple after next step"
+Status: SATISFIED\
+Description: "Replace boundary tuple after next step"
+
+Checking harness reject_only_ordinary...
+Status: SATISFIED\
+Description: "Control ordinary tuple"
+Status: SATISFIED\
+Description: "Control boundary tuple"
+Status: FAILURE\
+Description: "Replace can return the boundary tuple instead of the ordinary tuple"
+Failed Checks: Replace can return the boundary tuple instead of the ordinary tuple
+
+Manual Harness Summary:\
+Verification failed for - reject_only_ordinary\
+Complete - 2 successfully verified harnesses, 1 failures, 3 total.

@@ -37,7 +37,7 @@ unsafe fn advance(
     }
 }
 
-unsafe fn leaf_write_is_visible(dst: *mut u64) -> bool {
+unsafe fn modifies_write_is_visible(dst: *mut u64) -> bool {
     unsafe { *dst == 6 && *dst.wrapping_add(1) == 8 && *dst.wrapping_add(2) == 9 }
 }
 
@@ -71,12 +71,15 @@ fn check_raw_tuple() {
     let ordinary = is_ordinary(cursors, left, right, dst);
     let boundary = is_boundary(cursors, left, right, dst);
     kani::assert(
-        (ordinary || boundary) && unsafe { leaf_write_is_visible(dst) },
-        "Check cursor positions and leaf write",
+        (ordinary || boundary) && unsafe { modifies_write_is_visible(dst) },
+        "Check cursor positions and write through the modifies target",
     );
     let recovered = unsafe { consume(cursors, left, right, boundary) };
     let expected = if boundary { [6, 8, 33] } else { [6, 33, 9] };
-    kani::assert(recovered && output == expected, "Check writes through its returned cursor");
+    kani::assert(
+        recovered && output == expected,
+        "Check writes through the returned pointer into the original array",
+    );
     kani::cover!(ordinary, "Check ordinary tuple after next step");
     kani::cover!(boundary, "Check boundary tuple after next step");
 }
@@ -96,12 +99,15 @@ fn replace_raw_tuple() {
     kani::cover!(ordinary, "Replace ordinary tuple at return");
     kani::cover!(boundary, "Replace boundary tuple at return");
     kani::assert(
-        (ordinary || boundary) && unsafe { leaf_write_is_visible(dst) },
-        "Replace cursor positions and leaf write",
+        (ordinary || boundary) && unsafe { modifies_write_is_visible(dst) },
+        "Replace cursor positions and write through the modifies target",
     );
     let recovered = unsafe { consume(cursors, left, right, boundary) };
     let expected = if boundary { [6, 8, 33] } else { [6, 33, 9] };
-    kani::assert(recovered && output == expected, "Replace writes through its returned cursor");
+    kani::assert(
+        recovered && output == expected,
+        "Replace writes through the returned pointer into the original array",
+    );
     kani::cover!(ordinary, "Replace ordinary tuple after next step");
     kani::cover!(boundary, "Replace boundary tuple after next step");
 }

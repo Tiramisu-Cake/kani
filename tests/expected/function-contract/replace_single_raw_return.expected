@@ -1,1 +1,11 @@
-error: `*mut u64` doesn't implement `kani::Arbitrary`.
+Checking harness check_single_raw_return...
+Status: SUCCESS\
+Description: "Single pointer Check returns the next cursor"
+
+Checking harness replace_single_raw_return...
+Status: SUCCESS\
+Description: "Single pointer Replace writes through its returned cursor"
+Status: SATISFIED\
+Description: "Single pointer Replace reaches the next step"
+
+Complete - 2 successfully verified harnesses, 0 failures, 2 total.
