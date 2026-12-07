@@ -23,7 +23,7 @@ use rustc_public::mir::{
     VarDebugInfoContents, WithRetag,
 };
 use rustc_public::rustc_internal;
-use rustc_public::ty::{FnDef, GenericArgKind, MirConst, RigidTy, TyKind, UintTy};
+use rustc_public::ty::{FnDef, GenericArgKind, MirConst, RigidTy, UintTy};
 use rustc_span::Symbol;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Debug;
