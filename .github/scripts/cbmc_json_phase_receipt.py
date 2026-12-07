@@ -58,7 +58,10 @@ def valid_record(row):
     return False
 
 
-def make_receipt_fragment(path, driver_pid=None):
+def make_receipt_fragment(path, driver_pid):
+    if not natural(driver_pid) or driver_pid == 0:
+        raise ValueError("expected a positive driver PID from the slot supervisor")
+
     reasons = set()
     metrics = {}
     pids = set()
@@ -66,6 +69,7 @@ def make_receipt_fragment(path, driver_pid=None):
     last_root = None
     root_states = []
     child_status = None
+    seen = 0
     valid = 0
     malformed = 0
 
@@ -88,9 +92,10 @@ def make_receipt_fragment(path, driver_pid=None):
         reasons.add("sidecar_empty")
 
     for line in raw.split(b"\n")[:-1]:
-        if valid + malformed >= MAX_RECORDS:
+        if seen >= MAX_RECORDS:
             reasons.add("record_limit")
             break
+        seen += 1
         if len(line) + 1 > MAX_LINE_BYTES:
             malformed += 1
             reasons.add("line_byte_limit")
@@ -105,8 +110,11 @@ def make_receipt_fragment(path, driver_pid=None):
             malformed += 1
             reasons.add("invalid_record_shape")
             continue
-        valid += 1
         pids.add(row["pid"])
+        if row["pid"] != driver_pid:
+            reasons.add("driver_pid_mismatch")
+            continue
+        valid += 1
         if row["mono_ns"] < previous_mono:
             reasons.add("non_monotonic_records")
         previous_mono = row["mono_ns"]
@@ -133,8 +141,6 @@ def make_receipt_fragment(path, driver_pid=None):
                 metric["largest_sampled_len"] = row["fields"]["len"]
                 metric["largest_sampled_property"] = row["fields"]
 
-    if len(pids) > 1 or (driver_pid is not None and pids and pids != {driver_pid}):
-        reasons.add("driver_pid_mismatch")
     if last_root is None:
         reasons.add("root_snapshot_missing")
     elif root_states != ["STARTED", "ROOT_OPEN", "ROOT_CLOSED", "EOF"]:
@@ -158,7 +164,7 @@ def make_receipt_fragment(path, driver_pid=None):
     }
 
 
-def attach_to_receipt(slot_receipt, sidecar, driver_pid=None):
+def attach_to_receipt(slot_receipt, sidecar, driver_pid):
     """Called by slot supervision after reap and before cleanup/publication."""
     if slot_receipt.get("id") != "n12_fallback_original" or "cbmc_json" in slot_receipt:
         raise ValueError("expected an exact N12-ORIGINAL receipt without parser diagnostics")
@@ -168,9 +174,11 @@ def attach_to_receipt(slot_receipt, sidecar, driver_pid=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sidecar", type=Path)
-    parser.add_argument("--driver-pid", type=int)
+    parser.add_argument("--driver-pid", type=int, required=True)
     parser.add_argument("--slot-receipt", type=Path)
     args = parser.parse_args()
+    if args.driver_pid <= 0:
+        parser.error("--driver-pid must be positive")
     if args.slot_receipt is None:
         result = make_receipt_fragment(args.sidecar, args.driver_pid)
     else:

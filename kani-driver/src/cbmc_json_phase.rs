@@ -29,7 +29,13 @@ static DETAILED: OnceLock<bool> = OnceLock::new();
 fn log() -> Option<&'static Mutex<Log>> {
     LOG.get_or_init(|| {
         let path = std::env::var_os("KANI_CBMC_JSON_PHASE_LOG")?;
-        let file = OpenOptions::new().append(true).create_new(true).open(path).ok()?;
+        let file = match OpenOptions::new().append(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(error) => {
+                eprintln!("Could not create CBMC JSON phase sidecar {:?}: {error}", path);
+                return None;
+            }
+        };
         Some(Mutex::new(Log { file, start: Instant::now(), detail_records: 0, root_records: 0 }))
     })
     .as_ref()

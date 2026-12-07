@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,13 +67,35 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(bad["last_root_line"], "]")
         self.assertIn("malformed_record", bad["reasons"])
 
-    def test_read_error_after_root_close_and_driver_mismatch(self):
+    def test_read_error_after_root_close(self):
         error = record(complete=True, last_root_line="]", state="READ_ERROR")
-        report = self.inspect(STARTED + ROOT_OPEN + ROOT_CLOSED + error, pid=456)
+        report = self.inspect(STARTED + ROOT_OPEN + ROOT_CLOSED + error)
         self.assertTrue(report["complete"])
         self.assertFalse(report["terminal_snapshot"])
         self.assertEqual(report["diagnostic_state"], "READ_ERROR")
+
+    def test_stale_sidecar_cannot_supply_report_fields_for_another_pid(self):
+        detail = record("detail", phase="after_render", fields={})
+        report = self.inspect(STARTED + ROOT_OPEN + ROOT_CLOSED + EOF + CHILD + detail, pid=456)
+        self.assertFalse(report["terminal_snapshot"])
+        self.assertIsNone(report["complete"])
+        self.assertIsNone(report["last_root_line"])
+        self.assertIsNone(report["process_status"])
+        self.assertEqual(report["phases"], {})
         self.assertIn("driver_pid_mismatch", report["reasons"])
+
+    def test_cli_requires_positive_driver_pid(self):
+        script = Path(__file__).with_name("cbmc_json_phase_receipt.py")
+        for args in ([], ["--driver-pid", "0"]):
+            with self.subTest(args=args):
+                outcome = subprocess.run(
+                    [sys.executable, "-B", str(script), "unused.ndjson", *args],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(outcome.returncode, 2)
+                self.assertIn("--driver-pid", outcome.stderr)
 
     def test_record_limit_and_receipt_merge_keep_supervisor_outcome(self):
         detail = record("detail", phase="after_render", fields={})
@@ -87,7 +111,7 @@ class ReceiptTests(unittest.TestCase):
             self.assertEqual(augmented["cbmc_json"]["last_root_line"], "[")
             self.assertNotIn("cbmc_json", source)
             with self.assertRaises(ValueError):
-                attach_to_receipt(augmented, path)
+                attach_to_receipt(augmented, path, 123)
 
 
 if __name__ == "__main__":
