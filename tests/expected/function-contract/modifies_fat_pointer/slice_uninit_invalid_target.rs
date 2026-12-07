@@ -45,6 +45,15 @@ fn target_misaligned() {
 
 #[kani::proof]
 #[kani::stub_verified(write_words)]
+fn target_null_empty() {
+    unsafe {
+        // Nothing is written, but the target was always required to be non-null.
+        write_words(ptr::null_mut(), 0);
+    }
+}
+
+#[kani::proof]
+#[kani::stub_verified(write_words)]
 fn target_too_large() {
     unsafe {
         // The byte size does not overflow `usize` but exceeds `isize::MAX`.

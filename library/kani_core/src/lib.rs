@@ -755,16 +755,15 @@ macro_rules! kani_intrinsics {
                     }
                 };
 
-                // Check the whole target before writing any element. `is_allocated` only
-                // inspects the address range and leaves its initialization state untouched.
-                // As for any access, the pointer must be aligned even if no byte is written,
-                // while a zero-sized target needs no allocation.
+                // Check the whole target before writing any element, as creating `&mut *slice`
+                // did: the pointer must be aligned and non-null even if the target is empty.
+                // `is_allocated` only inspects the address range and leaves its initialization
+                // state untouched.
                 super::safety_check(data.is_aligned(), "misaligned slice modifies target");
+                super::safety_check(!data.is_null(), "null slice modifies target");
                 super::safety_check(
-                    size == 0
-                        || (!data.is_null()
-                            // SAFETY: only used as an assertion.
-                            && unsafe { super::mem::is_allocated(data.cast::<()>(), size) }),
+                    // SAFETY: only used as an assertion.
+                    size == 0 || unsafe { super::mem::is_allocated(data.cast::<()>(), size) },
                     "slice modifies target is out of bounds",
                 );
                 for i in 0..len {

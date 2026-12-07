@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 // kani-flags: -Zfunction-contracts -Zstubbing -Zuninit-checks --default-unwind 4
 
-//! A raw slice `modifies` target of zero bytes needs no allocation. Like any zero-sized access,
-//! it may use a dangling or null pointer as long as the pointer is aligned.
+//! A raw slice `modifies` target of zero bytes needs no allocation, so an aligned dangling
+//! pointer suffices.
 
 use std::ptr::{self, NonNull};
 
@@ -31,13 +31,6 @@ unsafe fn write_units(dst: *mut ()) {
 fn empty_dangling() {
     unsafe { write_words(NonNull::<u64>::dangling().as_ptr(), 0) };
     kani::cover!(true, "empty dangling target replaced");
-}
-
-#[kani::proof]
-#[kani::stub_verified(write_words)]
-fn empty_null() {
-    unsafe { write_words(ptr::null_mut(), 0) };
-    kani::cover!(true, "empty null target replaced");
 }
 
 #[kani::proof]
