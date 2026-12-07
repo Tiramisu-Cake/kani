@@ -231,25 +231,31 @@ impl KaniSession {
             Ok(process_cbmc_output(&mut cbmc_process, filter).await)
         };
 
-        let mut result = if let Ok(output) = res {
-            // The timeout wasn't reached
-            VerificationResult::from(output?, harness.attributes.should_panic, start_time)
-        } else {
-            // An error occurs if the timeout was reached
-
-            // Kill the process
-            cbmc_process.kill().await?;
-
-            VerificationResult {
-                status: VerificationStatus::Failure,
-                failed_properties: FailedProperties::None,
-                results: Err(ExitStatus::Timeout),
-                runtime: start_time.elapsed(),
-                generated_concrete_test: false,
-                ignored_quantifiers: 0,
-                coverage_results: None,
-                warnings: Vec::new(),
-                warnings_truncated: 0,
+        let mut result = match res {
+            Ok(Ok(output)) => {
+                VerificationResult::from(output, harness.attributes.should_panic, start_time)
+            }
+            Ok(Err(error)) => {
+                if let Err(cleanup_error) = cbmc_process.kill().await {
+                    return Err(
+                        error.context(format!("Stopping CBMC after output error: {cleanup_error}"))
+                    );
+                }
+                return Err(error);
+            }
+            Err(_) => {
+                cbmc_process.kill().await?;
+                VerificationResult {
+                    status: VerificationStatus::Failure,
+                    failed_properties: FailedProperties::None,
+                    results: Err(ExitStatus::Timeout),
+                    runtime: start_time.elapsed(),
+                    generated_concrete_test: false,
+                    ignored_quantifiers: 0,
+                    coverage_results: None,
+                    warnings: Vec::new(),
+                    warnings_truncated: 0,
+                }
             }
         };
         (result.warnings, result.warnings_truncated) =
@@ -1042,7 +1048,8 @@ pub(crate) mod tests {
                     "printf '  {{\\n    \"messageText\": \"warning {i}\",\\n    \"messageType\": \"WARNING\"\\n  }},\\n'; "
                 ));
             }
-            script.push_str("exec sleep 100");
+            // Deliver a result prefix and leave stdout open while the parser awaits more.
+            script.push_str("printf '  {\\n    \"result\": [\\n      {\\n'; exec sleep 100");
 
             let mut child = TokioCommand::new("sh")
                 .arg("-c")
@@ -1069,8 +1076,10 @@ pub(crate) mod tests {
             )
             .await;
             assert_eq!(all_seen.ok(), Some(true), "the fake process must emit every warning and stay blocked");
+            assert!(tokio::time::timeout(Duration::from_millis(20), parse.as_mut()).await.is_err());
             drop(parse);
             child.kill().await.unwrap();
+            assert!(!child.wait().await.unwrap().success());
 
             let (warnings, truncated) =
                 std::mem::take(&mut *captured.lock().unwrap()).into_parts();

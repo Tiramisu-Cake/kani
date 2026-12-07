@@ -23,7 +23,7 @@
 
 // NOTE: This module should be entirely "about" CBMC, so we should need to import
 // anything from other modules of this crate, these should only be std + dependencies.
-use anyhow::Result;
+use anyhow::{Context, Result, bail, ensure};
 use console::style;
 use pathdiff::diff_paths;
 use rustc_demangle::demangle;
@@ -32,10 +32,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::env;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, ChildStdout};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
+use tokio::process::Child;
 
-const RESULT_ITEM_PREFIX: &str = "  {\n    \"result\":";
+const RESULT_FIELD: &str = "    \"result\": [";
+const JSON_WHITESPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// A parser item is a top-level unit of output from the CBMC json format.
 /// See the parser for more information on how they are processed.
@@ -65,12 +66,10 @@ pub enum ParserItem {
 
 /// Struct that is equivalent to `ParserItem::Result`.
 ///
-/// Note: this struct is only used to provide better error messages when there
-/// are issues deserializing a `ParserItem::Result`. See `Parser::parse_item`
-/// for more details.
-#[allow(unused)]
+/// Used for a typed diagnostic when a result reaches the ordinary item parser.
 #[derive(Debug, Deserialize)]
 struct ResultStruct {
+    #[allow(dead_code)]
     result: Vec<Property>,
 }
 
@@ -415,157 +414,120 @@ impl std::fmt::Display for CheckStatus {
     }
 }
 
-#[derive(PartialEq)]
-enum Action {
-    ClearInput,
-    ProcessItem,
-}
-
-/// A parser for CBMC output, whose state is determined by
-/// the input accumulator, required to process items on the fly.
-///
-/// CBMC's JSON output is defined as a JSON array which contains:
-///  1. One program at the beginning (i.e., a message with CBMC's version).
-///  2. Messages, which can appear anywhere, and are either status messages or error messages.
-///  3. Verification results, another JSON array with all individual checks.
-///  4. Prover status, at the end. Because the verification results depend on
-///     our postprocessing, its value is not used, but its presence shows that
-///     CBMC finished writing the verification results.
-///
-/// The parser reads the output line by line. A line may trigger one action, and
-/// the action may return a parsed item.
-///
-/// There is a feature request for serde_json which would obsolete this if
-/// it ever lands: <https://github.com/serde-rs/json/issues/404>
-/// (Would provide a streaming iterator over a json array.)
+#[derive(Default)]
 struct Parser {
-    pub input_so_far: String,
+    input_so_far: String,
 }
 
 impl Parser {
-    fn new() -> Self {
-        Parser { input_so_far: String::new() }
-    }
-
-    /// Triggers an action based on the input:
-    ///  * Square brackets ('[' and ']') will trigger the `ClearInput` action
-    ///    because we assume parsing is done on a JSON array.
-    ///  * Curly closing bracket ('}') preceded by two spaces will trigger the
-    ///    `ProcessItem` action. The spaces are important in this case because
-    ///    assume we're in a JSON array. Matching on this specific string guarantees
-    ///    that we'll always get an item when we attempt to process an item.
-    ///
-    /// This has be updated if the output format changes at some point.
-    fn triggers_action(&self, input: String) -> Option<Action> {
-        if input.starts_with('[') || input.starts_with(']') {
-            // We don't expect any other characters (except '\n') to appear
-            // after '[' or ']'. The assert below ensures we won't ignore them.
-            assert!(input.len() == 2);
-            return Some(Action::ClearInput);
-        }
-        if input.starts_with("  }") {
-            return Some(Action::ProcessItem);
-        }
-        None
-    }
-
-    /// Clears the input accumulated so far.
-    fn clear_input(&mut self) {
-        self.input_so_far.clear();
-    }
-
-    /// Performs an action. In both cases, the input is cleared.
-    fn do_action(&mut self, action: Action) -> Option<ParserItem> {
-        match action {
-            Action::ClearInput => {
-                self.clear_input();
-                None
-            }
-            Action::ProcessItem => {
-                let item = self.parse_item();
-                self.clear_input();
-                Some(item)
-            }
-        }
-    }
-
-    // Adds a string to the input accumulated so far
-    fn add_to_input(&mut self, input: String) {
-        self.input_so_far.push_str(&input);
-    }
-
-    // Returns a `ParserItem` from the input we have accumulated so far. Since
-    // all items except the last one are delimited (with a comma), we first try
-    // to parse the item without the delimiter (i.e., the last character). If
-    // that fails, then we parse the item using the whole input.
-    fn parse_item(&self) -> ParserItem {
-        let string_without_delimiter = &self.input_so_far[0..self.input_so_far.len() - 2];
-        let result_item: Result<ParserItem, _> = serde_json::from_str(string_without_delimiter);
-        if let Ok(item) = result_item {
-            return item;
-        }
-        // If we failed to parse a `ParserItem::Result` earlier, we will get
-        // this error message when we attempt to parse it using the complete
-        // string:
-        // ```
-        // thread '<unnamed>' panicked at 'called `Result::unwrap()` on an `Err` value:
-        // Error("data did not match any variant of untagged enum ParserItem", line: 0, column: 0)'
-        // ```
-        // This error message doesn't provide information about what went wrong
-        // while parsing due to `ParserItem` being an untagged enum. A more
-        // informative error message will be produced if we attempt to
-        // deserialize it into a struct. The attempt will still fail, but it
-        // shouldn't be hard to debug with that information. The same strategy
-        // can be used for other `ParserItem` variants, but they're normally
-        // easier to debug.
-        if string_without_delimiter.starts_with(RESULT_ITEM_PREFIX) {
-            let result_item: Result<ResultStruct, _> =
-                serde_json::from_str(string_without_delimiter);
-            result_item.unwrap();
-        }
-        let complete_string = &self.input_so_far[0..self.input_so_far.len()];
-        let result_item: Result<ParserItem, _> = serde_json::from_str(complete_string);
-        result_item.unwrap()
-    }
-
-    /// Processes a line to determine if an action must be triggered.
-    /// The action may result in a `ParserItem`, which is then returned.
-    fn process_line(&mut self, input: String) -> Option<ParserItem> {
-        self.add_to_input(input.clone());
-        let action_required = self.triggers_action(input);
-        if let Some(action) = action_required {
-            let possible_item = self.do_action(action);
-            return possible_item;
-        }
-        None
-    }
-
-    /// Read the process output and return when an item is found in the output
-    /// or the EOF is reached
     async fn read_output(
         &mut self,
-        buffer: &mut BufReader<&mut ChildStdout>,
-    ) -> Option<ParserItem> {
-        loop {
-            let mut input = String::new();
-            match buffer.read_line(&mut input).await {
-                Ok(len) => {
-                    if len == 0 {
-                        return None;
-                    }
-                    let item = self.process_line(input);
-                    if item.is_some() {
-                        return item;
-                    } else {
-                        continue;
-                    }
+        reader: &mut (impl AsyncBufRead + Unpin),
+    ) -> Result<Option<ParserItem>> {
+        let mut line = String::new();
+        while read_line(reader, &mut line).await? {
+            let text = line.trim_end_matches(JSON_WHITESPACE);
+            if text == RESULT_FIELD && self.input_so_far.trim_end_matches(JSON_WHITESPACE) == "  {"
+            {
+                self.input_so_far = String::new();
+                let Some(result) = read_result(reader, &mut line).await? else { return Ok(None) };
+                if !read_line(reader, &mut line).await? {
+                    return Ok(None);
                 }
-                Err(error) => {
-                    panic!("Error: Got error {error} while parsing the output.");
+                ensure!(
+                    matches!(line.trim_end_matches(JSON_WHITESPACE), "  }" | "  },"),
+                    "Expected end of CBMC result object"
+                );
+                return Ok(Some(ParserItem::Result { result }));
+            }
+            if line.starts_with(['[', ']']) {
+                ensure!(line.len() == 2, "Unexpected framing in CBMC JSON-UI array");
+                self.input_so_far.clear();
+                continue;
+            }
+            self.input_so_far.push_str(&line);
+            if line.starts_with("  }") {
+                let raw = self.input_so_far.trim_end_matches(JSON_WHITESPACE);
+                let raw = raw.strip_suffix(',').unwrap_or(raw);
+                let item = parse_buffered_item(raw)?;
+                self.input_so_far.clear();
+                return Ok(Some(item));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn parse_buffered_item(input: &str) -> Result<ParserItem, serde_json::Error> {
+    serde_json::from_str(input).or_else(|error| {
+        if input.starts_with("  {\n    \"result\":") {
+            serde_json::from_str::<ResultStruct>(input)?;
+        }
+        Err(error)
+    })
+}
+
+async fn read_line(reader: &mut (impl AsyncBufRead + Unpin), line: &mut String) -> Result<bool> {
+    line.clear();
+    Ok(reader.read_line(line).await.context("Reading CBMC JSON-UI output")? != 0)
+}
+
+#[derive(PartialEq)]
+enum ArrayPosition {
+    FirstItem,
+    NextItem,
+    LastItem,
+}
+
+async fn read_result(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    line: &mut String,
+) -> Result<Option<Vec<Property>>> {
+    let mut result = Vec::new();
+    let mut position = ArrayPosition::FirstItem;
+    while read_line(reader, line).await? {
+        let text = line.trim_end_matches(JSON_WHITESPACE);
+        if text == "    ]" && matches!(position, ArrayPosition::FirstItem | ArrayPosition::LastItem)
+        {
+            return Ok(Some(result));
+        }
+        ensure!(
+            text == "      {" && position != ArrayPosition::LastItem,
+            "Expected a CBMC result property or end of the result array"
+        );
+
+        // The whole array can be large, and a single trace can also be large. Drop
+        // each property's JSON allocation before reading the next property.
+        let mut input = String::from("{\n");
+        loop {
+            if !read_line(reader, line).await? {
+                return Ok(None);
+            }
+            match line.trim_end_matches(JSON_WHITESPACE) {
+                end @ ("      }" | "      },") => {
+                    input.push('}');
+                    let property = serde_json::from_str::<Property>(&input).with_context(|| {
+                        format!("Decoding CBMC result property {}", result.len() + 1)
+                    })?;
+                    result.push(property);
+                    position = if end.ends_with(',') {
+                        ArrayPosition::NextItem
+                    } else {
+                        ArrayPosition::LastItem
+                    };
+                    break;
+                }
+                _ => {
+                    ensure!(
+                        line.starts_with("        "),
+                        "Unexpected framing in CBMC result property"
+                    );
+                    input.push_str(line);
                 }
             }
         }
     }
+    Ok(None)
 }
 
 /// The verification output, as extracted by the CBMC output parser.
@@ -588,11 +550,11 @@ pub async fn process_cbmc_output(
 ) -> Result<VerificationOutput> {
     let stdout = process.stdout.as_mut().unwrap();
     let mut stdout_reader = BufReader::new(stdout);
-    let mut parser = Parser::new();
+    let mut parser = Parser::default();
     // This should run until stdout is closed (which should mean the process
     // exited) or the specified timeout is reached
     let mut processed_items = Vec::new();
-    while let Some(item) = parser.read_output(&mut stdout_reader).await {
+    while let Some(item) = parser.read_output(&mut stdout_reader).await? {
         if let Some(item) = eager_filter(item) {
             processed_items.push(item);
         }
