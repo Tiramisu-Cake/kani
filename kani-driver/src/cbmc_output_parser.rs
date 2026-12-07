@@ -21,8 +21,7 @@
 //!
 //! The rest of code in this file is related to result postprocessing.
 
-// NOTE: This module should be entirely "about" CBMC, so we should need to import
-// anything from other modules of this crate, these should only be std + dependencies.
+use crate::cbmc_json_phase as phase;
 use anyhow::{Context, Result, bail, ensure};
 use console::style;
 use pathdiff::diff_paths;
@@ -430,23 +429,45 @@ enum ArrayPosition {
 #[derive(Default)]
 struct Parser {
     position: ArrayPosition,
+    bytes_read: Option<usize>,
 }
 
 impl Parser {
+    fn record_root(&self, state: &'static str) {
+        let line = match self.position {
+            ArrayPosition::Start => None,
+            ArrayPosition::Closed => Some("]"),
+            _ => Some("["),
+        };
+        phase::root(self.position == ArrayPosition::Closed, line, state);
+        if matches!(state, "EOF" | "READ_ERROR") {
+            phase::detail(
+                "parser_stop",
+                || serde_json::json!({"state": state, "bytes_delivered_to_parser": self.bytes_read}),
+            );
+        }
+    }
+
     async fn read_output(
         &mut self,
         reader: &mut (impl AsyncBufRead + Unpin),
     ) -> Result<Option<ParserItem>> {
         let mut line = String::new();
-        while read_line(reader, &mut line).await? {
+        while read_line(reader, &mut line, &mut self.bytes_read).await? {
             match (line.trim_end_matches(JSON_WHITESPACE), &self.position) {
                 ("", _) => {}
-                ("[", ArrayPosition::Start) => self.position = ArrayPosition::FirstItem,
+                ("[", ArrayPosition::Start) => {
+                    self.position = ArrayPosition::FirstItem;
+                    self.record_root("ROOT_OPEN");
+                }
                 ("]", ArrayPosition::FirstItem | ArrayPosition::LastItem) => {
                     self.position = ArrayPosition::Closed;
+                    self.record_root("ROOT_CLOSED");
                 }
                 ("  {", ArrayPosition::FirstItem | ArrayPosition::NextItem) => {
-                    if let Some((item, comma)) = read_item(reader, &mut line).await? {
+                    if let Some((item, comma)) =
+                        read_item(reader, &mut line, &mut self.bytes_read).await?
+                    {
                         self.position =
                             if comma { ArrayPosition::NextItem } else { ArrayPosition::LastItem };
                         return Ok(Some(item));
@@ -460,21 +481,30 @@ impl Parser {
     }
 }
 
-async fn read_line(reader: &mut (impl AsyncBufRead + Unpin), line: &mut String) -> Result<bool> {
+async fn read_line(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    line: &mut String,
+    bytes_read: &mut Option<usize>,
+) -> Result<bool> {
     line.clear();
-    Ok(reader.read_line(line).await.context("Reading CBMC JSON-UI output")? != 0)
+    let read = reader.read_line(line).await.context("Reading CBMC JSON-UI output")?;
+    if let Some(total) = bytes_read {
+        *total += read;
+    }
+    Ok(read != 0)
 }
 
 async fn read_item(
     reader: &mut (impl AsyncBufRead + Unpin),
     line: &mut String,
+    bytes_read: &mut Option<usize>,
 ) -> Result<Option<(ParserItem, bool)>> {
-    if !read_line(reader, line).await? {
+    if !read_line(reader, line, bytes_read).await? {
         return Ok(None);
     }
     if line.trim_end_matches(JSON_WHITESPACE) == RESULT_FIELD {
-        let Some(result) = read_result(reader, line).await? else { return Ok(None) };
-        if !read_line(reader, line).await? {
+        let Some(result) = read_result(reader, line, bytes_read).await? else { return Ok(None) };
+        if !read_line(reader, line, bytes_read).await? {
             return Ok(None);
         }
         let comma = match line.trim_end_matches(JSON_WHITESPACE) {
@@ -482,6 +512,10 @@ async fn read_item(
             "  }," => true,
             _ => bail!("Expected end of CBMC result object"),
         };
+        phase::detail(
+            "result_object_closed",
+            || serde_json::json!({"bytes_delivered_to_parser": bytes_read}),
+        );
         return Ok(Some((ParserItem::Result { result }, comma)));
     }
 
@@ -501,7 +535,7 @@ async fn read_item(
             }
             _ => input.push_str(line),
         }
-        if !read_line(reader, line).await? {
+        if !read_line(reader, line, bytes_read).await? {
             return Ok(None);
         }
     }
@@ -510,13 +544,29 @@ async fn read_item(
 async fn read_result(
     reader: &mut (impl AsyncBufRead + Unpin),
     line: &mut String,
+    bytes_read: &mut Option<usize>,
 ) -> Result<Option<Vec<Property>>> {
+    phase::detail("result_array_open", || {
+        serde_json::json!({
+            "bytes_delivered_to_parser": bytes_read
+        })
+    });
+    let mut max_input_len = 0;
+    let mut max_input_capacity = 0;
+    let mut max_line_capacity = line.capacity();
     let mut result = Vec::new();
     let mut position = ArrayPosition::FirstItem;
-    while read_line(reader, line).await? {
+    while read_line(reader, line, bytes_read).await? {
         let text = line.trim_end_matches(JSON_WHITESPACE);
         if text == "    ]" && matches!(position, ArrayPosition::FirstItem | ArrayPosition::LastItem)
         {
+            phase::detail("result_array_closed", || {
+                serde_json::json!({
+                    "bytes_delivered_to_parser": bytes_read, "properties": result.len(),
+                    "property_capacity": result.capacity(), "max_property_json_len": max_input_len,
+                    "max_property_json_capacity": max_input_capacity, "max_line_capacity": max_line_capacity
+                })
+            });
             return Ok(Some(result));
         }
         ensure!(
@@ -528,16 +578,43 @@ async fn read_result(
         // each property's JSON allocation before reading the next property.
         let mut input = String::from("{\n");
         loop {
-            if !read_line(reader, line).await? {
+            if !read_line(reader, line, bytes_read).await? {
                 return Ok(None);
+            }
+            if bytes_read.is_some() {
+                max_line_capacity = max_line_capacity.max(line.capacity());
             }
             match line.trim_end_matches(JSON_WHITESPACE) {
                 end @ ("      }" | "      },") => {
                     input.push('}');
+                    let ordinal = result.len() + 1;
+                    let sample = bytes_read.is_some()
+                        && (ordinal.is_power_of_two()
+                            || input.len().checked_ilog2() > max_input_len.checked_ilog2());
+                    if bytes_read.is_some() {
+                        max_input_len = input.len().max(max_input_len);
+                        max_input_capacity = input.capacity().max(max_input_capacity);
+                    }
+                    if sample {
+                        phase::detail("property_before_decode", || {
+                            serde_json::json!({
+                                "ordinal": ordinal, "len": input.len(), "capacity": input.capacity(),
+                                "bytes_delivered_to_parser": bytes_read
+                            })
+                        });
+                    }
                     let property = serde_json::from_str::<Property>(&input).with_context(|| {
                         format!("Decoding CBMC result property {}", result.len() + 1)
                     })?;
                     result.push(property);
+                    drop(input);
+                    if sample {
+                        phase::detail("property_after_raw_drop", || {
+                            serde_json::json!({
+                                "ordinal": ordinal, "property_capacity": result.capacity()
+                            })
+                        });
+                    }
                     position = if end.ends_with(',') {
                         ArrayPosition::NextItem
                     } else {
@@ -580,12 +657,30 @@ pub async fn process_cbmc_output(
 ) -> Result<VerificationOutput> {
     let stdout = process.stdout.as_mut().unwrap();
     let mut stdout_reader = BufReader::new(stdout);
-    let mut parser = Parser::default();
+    let mut parser = Parser { bytes_read: phase::detailed().then_some(0), ..Parser::default() };
+    parser.record_root("STARTED");
     // This should run until stdout is closed (which should mean the process
     // exited) or the specified timeout is reached
     let mut processed_items = Vec::new();
-    while let Some(item) = parser.read_output(&mut stdout_reader).await? {
+    loop {
+        let item = match parser.read_output(&mut stdout_reader).await {
+            Ok(Some(item)) => item,
+            Ok(None) => {
+                parser.record_root("EOF");
+                break;
+            }
+            Err(error) => {
+                parser.record_root("READ_ERROR");
+                return Err(error);
+            }
+        };
+        if let ParserItem::Result { result } = &item {
+            phase::properties("before_result_postprocess", result, result.capacity());
+        }
         if let Some(item) = eager_filter(item) {
+            if let ParserItem::Result { result } = &item {
+                phase::properties("after_result_postprocess", result, result.capacity());
+            }
             processed_items.push(item);
         }
     }
@@ -605,6 +700,12 @@ pub async fn process_cbmc_output(
         (None, None) => unreachable!("Process exited with neither status code nor signal?"),
     };
 
+    let prover_status = processed_items.iter().rev().find_map(|item| match item {
+        ParserItem::ProverStatus { _c_prover_status } => Some(_c_prover_status.as_str()),
+        _ => None,
+    });
+    phase::child(process_status, prover_status);
+    phase::detail("cbmc_reaped", || serde_json::json!({"exit_code": process_status}));
     Ok(VerificationOutput {
         process_status,
         processed_items,

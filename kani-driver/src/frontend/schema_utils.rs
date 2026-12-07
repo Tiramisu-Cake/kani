@@ -72,6 +72,7 @@ impl KaniSession {
         wall_time: Duration,
     ) -> Result<()> {
         let PendingExport { path, ctx } = pending;
+        crate::cbmc_json_phase::detail("before_export_projection", || serde_json::json!({}));
         let export = ExportedRun::from_harness_results(
             results,
             |harness| {
@@ -89,7 +90,13 @@ impl KaniSession {
             ctx,
             wall_time,
         );
-        write_json_atomically(&path, &export)
+        crate::cbmc_json_phase::detail("before_export_write", || serde_json::json!({}));
+        let written = write_json_atomically(&path, &export);
+        crate::cbmc_json_phase::detail(
+            "after_export_write",
+            || serde_json::json!({"success": written.is_ok()}),
+        );
+        written
     }
 
     fn build_run_context(

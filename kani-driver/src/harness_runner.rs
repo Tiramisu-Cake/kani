@@ -307,8 +307,11 @@ impl KaniSession {
 
         let mut result = self.with_timer(|| self.run_cbmc(binary, harness), "run_cbmc")?;
 
+        crate::cbmc_json_phase::detail("before_render", || serde_json::json!({}));
         self.process_output(&result, harness, thread_index);
+        crate::cbmc_json_phase::detail("after_render", || serde_json::json!({}));
         self.gen_and_add_concrete_playback(project, harness, &mut result)?;
+        crate::cbmc_json_phase::detail("after_playback", || serde_json::json!({}));
         Ok(result)
     }
 
