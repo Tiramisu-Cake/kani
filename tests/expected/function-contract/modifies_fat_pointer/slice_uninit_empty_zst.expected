@@ -1,0 +1,10 @@
+Status: SATISFIED\
+Description: "empty dangling target replaced"
+
+Status: SATISFIED\
+Description: "empty null target replaced"
+
+Status: SATISFIED\
+Description: "zero-sized target replaced"
+
+Complete - 3 successfully verified harnesses, 0 failures, 3 total.

@@ -764,7 +764,7 @@ macro_rules! kani_intrinsics {
                     size == 0
                         || (!data.is_null()
                             // SAFETY: only used as an assertion.
-                            && unsafe { super::mem::is_allocated(data.cast(), size) }),
+                            && unsafe { super::mem::is_allocated(data.cast::<()>(), size) }),
                     "slice modifies target is out of bounds",
                 );
                 for i in 0..len {

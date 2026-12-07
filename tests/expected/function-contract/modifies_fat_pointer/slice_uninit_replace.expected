@@ -1,0 +1,10 @@
+Status: SATISFIED\
+Description: "actual writer: written words read"
+
+Status: SATISFIED\
+Description: "initialized Replace: written words read"
+
+Status: SATISFIED\
+Description: "uninitialized Replace: written words read"
+
+Complete - 3 successfully verified harnesses, 0 failures, 3 total.

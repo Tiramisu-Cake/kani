@@ -1,0 +1,10 @@
+Checking harness target_too_large...
+Failed Checks: slice modifies target is too large
+
+Checking harness target_misaligned...
+Failed Checks: misaligned slice modifies target
+
+Checking harness target_out_of_bounds...
+Failed Checks: slice modifies target is out of bounds
+
+Complete - 0 successfully verified harnesses, 3 failures, 3 total.
