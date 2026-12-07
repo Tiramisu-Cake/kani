@@ -1,0 +1,13 @@
+Checking harness check_ordinary_return...
+Status: SUCCESS\
+Description: "Check returns the actual ordinary value"
+VERIFICATION:- SUCCESSFUL
+
+Checking harness replace_ordinary_return...
+Status: SUCCESS\
+Description: "ordinary Replace preserves its post"
+Status: SATISFIED\
+Description: "ordinary Replace can return 0"
+Status: SATISFIED\
+Description: "ordinary Replace can return 1"
+VERIFICATION:- SUCCESSFUL

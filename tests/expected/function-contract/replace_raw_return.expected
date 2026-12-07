@@ -1,0 +1,32 @@
+Checking harness check_raw_tuple...
+Status: SATISFIED\
+Description: "Check ordinary tuple"
+Status: SATISFIED\
+Description: "Check boundary tuple"
+
+Checking harness replace_raw_tuple...
+Status: SATISFIED\
+Description: "Replace ordinary tuple at return"
+Status: SATISFIED\
+Description: "Replace boundary tuple at return"
+Status: SATISFIED\
+Description: "Replace ordinary tuple after next step"
+Status: SATISFIED\
+Description: "Replace boundary tuple after next step"
+Status: SUCCESS\
+Description: "cursor object IDs and OB12 offsets"
+Status: SUCCESS\
+Description: "boundary recovery preserves object and offset"
+Status: SUCCESS\
+Description: "next step uses the returned destination"
+VERIFICATION:- SUCCESSFUL
+
+Checking harness reject_only_ordinary...
+Status: SATISFIED\
+Description: "Control ordinary tuple"
+Status: SATISFIED\
+Description: "Control boundary tuple"
+Status: FAILURE\
+Description: "Replace can return the boundary tuple instead of the ordinary tuple"
+** 1 of
+VERIFICATION:- FAILED
