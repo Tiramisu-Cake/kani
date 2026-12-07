@@ -9,11 +9,11 @@ use crate::kani_middle::transform::body::{
     InsertPosition, MutableBody, SourceInstruction, synthetic_source_info,
 };
 use crate::kani_middle::transform::{TransformPass, TransformationType};
-use crate::kani_middle::ty_is_sized;
 use crate::kani_queries::QueryDb;
 use cbmc::{InternString, InternedString};
 use rustc_middle::ty::TyCtxt;
 use rustc_public::CrateDef;
+use rustc_public::abi::ValueRepr;
 use rustc_public::mir::mono::Instance;
 use rustc_public::mir::{
     AggregateKind, BinOp, Body, CastKind, ConstOperand, Mutability, Operand, Place, Rvalue,
@@ -37,7 +37,7 @@ use tracing::{debug, trace};
 /// write_any is replaced with one of write_any_slim, write_any_slice, or write_any_str
 /// depending on what the type of the input it
 ///
-/// any_modifies normally becomes any. Raw cursor triples use typed nondeterminism in GOTO.
+/// any_modifies normally becomes any. Thin raw pointers use typed nondeterminism in GOTO.
 #[derive(Debug, Clone)]
 pub struct AnyModifiesPass {
     kani_any: Option<FnDef>,
@@ -76,7 +76,7 @@ impl TransformPass for AnyModifiesPass {
             self.any_body(tcx, body)
         } else if instance.ty().kind().is_closure() {
             // Replace any modifies occurrences. They should only happen in the contract closures.
-            self.replace_any_modifies(tcx, body)
+            self.replace_any_modifies(body)
         } else {
             (false, body)
         }
@@ -112,7 +112,7 @@ impl AnyModifiesPass {
     }
 
     /// Lower result and write havoc in the selected contract closure.
-    fn replace_any_modifies(&self, tcx: TyCtxt, mut body: Body) -> (bool, Body) {
+    fn replace_any_modifies(&self, mut body: Body) -> (bool, Body) {
         let mut changed = false;
         let mut raw_returns = Vec::new();
         let locals = body.locals().to_vec();
@@ -126,14 +126,20 @@ impl AnyModifiesPass {
                 func.ty(&locals).unwrap().kind()
                 && Some(def) == self.kani_any_modifies
             {
-                if let Some(any_raw) = self.kani_any_raw
-                    && let Some(target) = *target
-                    && let Some(fields) = raw_return_fields(tcx, instance_args.0[0].expect_ty())
-                {
-                    raw_returns.push((bb_idx, any_raw, destination.clone(), target, fields));
-                    continue;
+                let mut generator = self.kani_any.unwrap();
+                if let (Some(any_raw), Some(target)) = (self.kani_any_raw, *target) {
+                    let ret_ty = *instance_args.0[0].expect_ty();
+                    if is_thin_raw_pointer(ret_ty) {
+                        generator = any_raw;
+                    } else if let TyKind::RigidTy(RigidTy::Tuple(fields)) = ret_ty.kind()
+                        && !fields.is_empty()
+                        && fields.iter().copied().all(is_thin_raw_pointer)
+                    {
+                        raw_returns.push((bb_idx, any_raw, destination.clone(), target, fields));
+                        continue;
+                    }
                 }
-                let instance = Instance::resolve(self.kani_any.unwrap(), &instance_args).unwrap();
+                let instance = Instance::resolve(generator, &instance_args).unwrap();
                 let literal = MirConst::try_new_zero_sized(instance.ty()).unwrap();
                 let span = bb.terminator.source_info.span;
                 let new_func = ConstOperand { span, user_ty: None, const_: literal };
@@ -291,16 +297,9 @@ fn contract_any_raw(queries: &QueryDb) -> Option<FnDef> {
     })
 }
 
-/// Restrict result havoc to a flat triple of raw pointers to sized pointees.
-fn raw_return_fields(tcx: TyCtxt, ret_ty: Ty) -> Option<[Ty; 3]> {
-    let TyKind::RigidTy(RigidTy::Tuple(fields)) = ret_ty.kind() else { return None };
-    let fields = <[Ty; 3]>::try_from(fields).ok()?;
-    fields
-        .iter()
-        .all(|ty| {
-            matches!(ty.kind(), TyKind::RigidTy(RigidTy::RawPtr(pointee, _)) if ty_is_sized(tcx, pointee))
-        })
-        .then_some(fields)
+fn is_thin_raw_pointer(ty: Ty) -> bool {
+    matches!(ty.kind(), TyKind::RigidTy(RigidTy::RawPtr(..)))
+        && ty.layout().is_ok_and(|layout| matches!(layout.shape().value_repr, ValueRepr::Scalar(_)))
 }
 
 /// This pass will transform functions annotated with contracts based on the harness configuration.
@@ -376,8 +375,6 @@ pub struct FunctionWithContractPass {
     in_clause_fn: Option<FnDef>,
     /// Cache `kani::any` used to detect `Arbitrary` cycles in verified stubs.
     kani_any: Option<FnDef>,
-    /// Whether the same typed result havoc as in AnyModifiesPass is available.
-    kani_any_raw: Option<FnDef>,
     /// Instances we already ran the `Arbitrary` cycle check on, so we only report
     /// once each. Keyed by monomorphized instance so that distinct
     /// instantiations of a generic target are each checked.
@@ -500,7 +497,6 @@ impl FunctionWithContractPass {
                 run_contract_fn,
                 in_clause_fn,
                 kani_any: queries.kani_functions().get(&KaniModel::Any.into()).copied(),
-                kani_any_raw: contract_any_raw(queries),
                 arbitrary_cycle_checked: Default::default(),
             }
         } else {
@@ -681,7 +677,7 @@ impl FunctionWithContractPass {
     /// Detect the `stub_verified` / `Arbitrary` cycle described in
     /// <https://github.com/model-checking/kani/pull/4571>.
     ///
-    /// A contract replacement normally havocs its own return value with
+    /// A contract replacement can havoc its own return value with
     /// `kani::any::<Ret>()` (see `initial_replace_stmts` in `kani_macros`, where
     /// `any_modifies` is emitted and later rewritten to `kani::any` by
     /// [`AnyModifiesPass`]). So if `Ret`'s `Arbitrary` implementation reaches the
@@ -704,9 +700,6 @@ impl FunctionWithContractPass {
         // diagnostic-only, so failing to run it just leaves prior behavior.
         let Ok(fn_abi) = instance.fn_abi() else { return };
         let ret_ty = fn_abi.ret.ty;
-        if self.kani_any_raw.is_some() && raw_return_fields(tcx, ret_ty).is_some() {
-            return;
-        }
 
         // Resolve `kani::any::<Ret>`. This fails when `Ret` does not implement
         // `Arbitrary`, which `AnyModifiesPass::any_body` already diagnoses.
