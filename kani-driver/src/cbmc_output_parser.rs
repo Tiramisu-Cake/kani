@@ -487,7 +487,7 @@ async fn read_line(
     bytes_read: &mut Option<usize>,
 ) -> Result<bool> {
     line.clear();
-    let read = reader.read_line(line).await.context("Reading CBMC JSON-UI output")?;
+    let read: usize = reader.read_line(line).await.context("Reading CBMC JSON-UI output")?;
     if let Some(total) = bytes_read {
         *total += read;
     }
@@ -551,9 +551,9 @@ async fn read_result(
             "bytes_delivered_to_parser": bytes_read
         })
     });
-    let mut max_input_len = 0;
-    let mut max_input_capacity = 0;
-    let mut max_line_capacity = line.capacity();
+    let mut max_input_len: usize = 0;
+    let mut max_input_capacity: usize = 0;
+    let mut max_line_capacity: usize = line.capacity();
     let mut result = Vec::new();
     let mut position = ArrayPosition::FirstItem;
     while read_line(reader, line, bytes_read).await? {
@@ -587,7 +587,7 @@ async fn read_result(
             match line.trim_end_matches(JSON_WHITESPACE) {
                 end @ ("      }" | "      },") => {
                     input.push('}');
-                    let ordinal = result.len() + 1;
+                    let ordinal: usize = result.len() + 1;
                     let sample = bytes_read.is_some()
                         && (ordinal.is_power_of_two()
                             || input.len().checked_ilog2() > max_input_len.checked_ilog2());
@@ -657,7 +657,8 @@ pub async fn process_cbmc_output(
 ) -> Result<VerificationOutput> {
     let stdout = process.stdout.as_mut().unwrap();
     let mut stdout_reader = BufReader::new(stdout);
-    let mut parser = Parser { bytes_read: phase::detailed().then_some(0), ..Parser::default() };
+    let bytes_read: Option<usize> = phase::detailed().then_some(0);
+    let mut parser = Parser { bytes_read, ..Parser::default() };
     parser.record_root("STARTED");
     // This should run until stdout is closed (which should mean the process
     // exited) or the specified timeout is reached

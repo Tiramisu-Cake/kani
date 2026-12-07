@@ -52,7 +52,7 @@ pub(crate) fn detailed() -> bool {
 fn emit(root: bool, make_record: impl FnOnce() -> Value) {
     let Some(log) = log() else { return };
     let Ok(mut log) = log.lock() else { return };
-    let (count, limit) = if root {
+    let (count, limit): (&mut usize, usize) = if root {
         (&mut log.root_records, ROOT_RECORDS)
     } else {
         (&mut log.detail_records, DETAIL_RECORDS)
@@ -62,8 +62,8 @@ fn emit(root: bool, make_record: impl FnOnce() -> Value) {
     }
     *count += 1;
 
-    let mono_ns = log.start.elapsed().as_nanos();
-    let utc_ns = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let mono_ns: u128 = log.start.elapsed().as_nanos();
+    let utc_ns: u128 = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let mut record = make_record();
     record["pid"] = json!(std::process::id());
     record["mono_ns"] = json!(mono_ns);
@@ -105,13 +105,13 @@ pub(crate) fn detail(phase: &'static str, fields: impl FnOnce() -> Value) {
 
 pub(crate) fn properties(phase: &'static str, properties: &[Property], capacity: usize) {
     detail(phase, || {
-        let mut statuses = [0_usize; 10];
-        let mut covers = 0;
-        let mut traces = 0;
-        let mut steps = 0;
-        let mut step_capacity = 0;
+        let mut statuses: [usize; 10] = [0; 10];
+        let mut covers: usize = 0;
+        let mut traces: usize = 0;
+        let mut steps: usize = 0;
+        let mut step_capacity: usize = 0;
         for property in properties {
-            let index = match property.status {
+            let index: usize = match property.status {
                 CheckStatus::Failure => 0,
                 CheckStatus::Covered => 1,
                 CheckStatus::Satisfied => 2,
