@@ -737,10 +737,40 @@ macro_rules! kani_intrinsics {
 
             /// Fill in a slice with kani::any.
             /// Intended as a post compilation replacement for write_any
+            ///
+            /// Each element is written through a raw pointer, like `write_any_slim` does, so the
+            /// old elements are neither borrowed, read nor dropped. Borrowing `*slice` would
+            /// require them to be initialized under `-Z uninit-checks`, see
+            /// <https://github.com/model-checking/kani/issues/5181>.
             #[kanitool::fn_marker = "WriteAnySliceModel"]
             #[inline(always)]
             pub unsafe fn write_any_slice<T: Arbitrary>(slice: *mut [T]) {
-                (*slice).fill_with(T::any)
+                let data = slice.cast::<T>();
+                let len = slice.len();
+                let size = match len.checked_mul(core::mem::size_of::<T>()) {
+                    Some(size) if size <= isize::MAX as usize => size,
+                    _ => {
+                        super::safety_check(false, "slice modifies target is too large");
+                        return;
+                    }
+                };
+
+                // Check the whole target before writing any element. `is_allocated` only
+                // inspects the address range and leaves its initialization state untouched.
+                // As for any access, the pointer must be aligned even if no byte is written,
+                // while a zero-sized target needs no allocation.
+                super::safety_check(data.is_aligned(), "misaligned slice modifies target");
+                super::safety_check(
+                    size == 0
+                        || (!data.is_null()
+                            // SAFETY: only used as an assertion.
+                            && unsafe { super::mem::is_allocated(data.cast(), size) }),
+                    "slice modifies target is out of bounds",
+                );
+                for i in 0..len {
+                    // SAFETY: the element is within the target checked above.
+                    unsafe { write_any_slim(data.add(i)) };
+                }
             }
 
             /// Fill in a pointer with kani::any.

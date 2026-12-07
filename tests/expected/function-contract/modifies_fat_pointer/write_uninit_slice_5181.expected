@@ -1,0 +1,27 @@
+Checking harness replace_empty_and_zst...
+1 of 1 cover properties satisfied
+VERIFICATION:- SUCCESSFUL
+
+Checking harness reject_out_of_bounds...
+0 of 1 cover properties satisfied
+Failed Checks: invalid slice modifies target range
+VERIFICATION:- FAILED
+
+Checking harness read_untouched...
+1 of 1 cover properties satisfied
+Failed Checks: Undefined Behavior: Reading from an uninitialized pointer of type `*const u64`
+VERIFICATION:- FAILED
+
+Checking harness replace_uninitialized...
+1 of 1 cover properties satisfied
+VERIFICATION:- SUCCESSFUL
+
+Checking harness replace_initialized...
+1 of 1 cover properties satisfied
+VERIFICATION:- SUCCESSFUL
+
+Checking harness actual_writer...
+1 of 1 cover properties satisfied
+VERIFICATION:- SUCCESSFUL
+
+Complete - 4 successfully verified harnesses, 2 failures, 6 total.
