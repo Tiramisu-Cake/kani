@@ -1,0 +1,82 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# CI-only: loop contract sketch for function pointer generic arguments. Builds Kani and runs the
+# whole expected loop-contract suite.
+name: Uninit Quick loop fnptr
+on:
+  push:
+    branches:
+      - 'uninit-ci/**'
+  workflow_dispatch:
+
+env:
+  RUST_BACKTRACE: 1
+  KANI_FAIL_ON_UNEXPECTED_DESCRIPTION: "true"
+
+jobs:
+  loop-fnptr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@v6
+
+      - name: Source identity
+        run: |
+          git log -3 --format='%H %s'
+          sha256sum kani-compiler/src/kani_middle/transform/loop_contracts.rs \
+            tests/expected/loop-contract/loop_in_generic_function_*
+
+      - name: Setup Kani Dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format check
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        if: ${{ !cancelled() }}
+        run: cargo build-dev
+
+      - name: Clippy (-D warnings)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --tests -- -D warnings
+
+      # Informative: the loop contract checks of the new regressions. The expected-mode suite
+      # below decides pass or fail.
+      - name: Loop contract checks of the new regressions
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          out="$RUNNER_TEMP/loop-fnptr"
+          mkdir -p "$out"
+          for f in tests/expected/loop-contract/loop_in_generic_function_*.rs; do
+            n=$(basename "$f" .rs)
+            log="$out/$n.log"
+            rc=0
+            (cd "$out" && kani "$GITHUB_WORKSPACE/$f" -Z loop-contracts) > "$log" 2>&1 || rc=$?
+            echo "exit=$rc" >> "$log"
+            echo "::group::$n"
+            grep -E -A2 '\.loop_(invariant_base|invariant_step|decreases)\.' "$log" || true
+            grep -E 'decreases clause will be ignored|^VERIFICATION|^exit=' "$log" || true
+            echo "::endgroup::"
+          done
+
+      - name: Upload logs of the new regressions
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: loop-fnptr-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/loop-fnptr/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Suite expected loop-contract
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$(pwd)/scripts:$PATH"
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            loop-contract/ --no-fail-fast --timeout 2400
