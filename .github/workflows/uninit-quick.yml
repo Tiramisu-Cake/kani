@@ -1,0 +1,158 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Quick raw return
+on:
+  push:
+    branches:
+      - uninit-ci/kani-raw-ret-base-20261208r2
+      - uninit-ci/kani-raw-ret-fix-20261208r2
+  workflow_dispatch:
+
+env:
+  RUST_BACKTRACE: '1'
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  KANI_FAIL_ON_UNEXPECTED_DESCRIPTION: 'true'
+
+jobs:
+  raw-return:
+    if: >-
+      github.ref == 'refs/heads/uninit-ci/kani-raw-ret-base-20261208r2' ||
+      github.ref == 'refs/heads/uninit-ci/kani-raw-ret-fix-20261208r2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        id: checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        id: source
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani-raw-ret-base-20261208r2) lane=base ;;
+            refs/heads/uninit-ci/kani-raw-ret-fix-20261208r2) lane=fix ;;
+            *) exit 1 ;;
+          esac
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/kani-raw-ret-report"
+          {
+            printf 'ref=%s\n' "$GITHUB_REF"
+            git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+            sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+              .github/workflows/uninit-quick.yml .github/scripts/kani-raw-ret-ci.py \
+              kani-compiler/src/kani_middle/transform/contracts.rs \
+              tests/expected/function-contract/replace_{raw,single_raw,int_tuple}_return.{rs,expected}
+          } | tee "$RUNNER_TEMP/kani-raw-ret-report/source.txt"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format check
+        id: fmt
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          echo "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+          cargo build-dev
+
+      - name: Built tools identity
+        id: tools
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          {
+            toolchain=$(rustup show active-toolchain)
+            printf '%s\n' "$toolchain"
+            [[ "$toolchain" == nightly-2026-11-23-* ]]
+            rustc -vV
+            cargo --version
+            test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+            kani --version --verbose
+            cbmc_version=$(cbmc --version)
+            printf 'cbmc %s\n' "$cbmc_version"
+            [[ "$cbmc_version" =~ ^6\.11\.0([[:space:]]|$) ]]
+            goto-instrument --version
+            sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+            git diff --exit-code -- Cargo.lock
+          } | tee "$RUNNER_TEMP/kani-raw-ret-report/tools.txt"
+
+      - name: Clippy
+        id: clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Suite expected function-contract
+        id: expected
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          LANE: ${{ steps.source.outputs.lane }}
+        run: python3 .github/scripts/kani-raw-ret-ci.py expected "$LANE"
+
+      - name: Exact raw-return and ordinary-return probes
+        id: exact
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          LANE: ${{ steps.source.outputs.lane }}
+          KANI_LOG: kani_compiler::kani_middle::transform::contracts=debug
+        run: python3 .github/scripts/kani-raw-ret-ci.py exact "$LANE"
+
+      - name: Suite kani FunctionContracts
+        id: contracts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run -p compiletest --quiet -- --suite kani --mode kani \
+            FunctionContracts/ --no-fail-fast --timeout 2400
+
+      - name: Suite script-based-pre verify_std_cmd
+        id: std
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run -p compiletest --quiet -- --suite script-based-pre --mode exec \
+            verify_std_cmd --no-fail-fast --timeout 2400
+
+      - name: Upload diagnostic summaries and exact reports
+        id: reports
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani-raw-ret-${{ steps.source.outputs.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kani-raw-ret-report/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Branch summary
+        if: ${{ always() }}
+        run: |
+          {
+            printf '### %s\n\nCommit `%s`\n\n' "$GITHUB_REF" "$GITHUB_SHA"
+            printf '| Step | Outcome |\n| --- | --- |\n'
+            printf '| %s | %s |\n' \
+              Checkout '${{ steps.checkout.outcome }}' \
+              'Source identity' '${{ steps.source.outcome }}' \
+              Setup '${{ steps.setup.outcome }}' \
+              Format '${{ steps.fmt.outcome }}' \
+              Build '${{ steps.build.outcome }}' \
+              'Built tools identity' '${{ steps.tools.outcome }}' \
+              Clippy '${{ steps.clippy.outcome }}' \
+              'expected function-contract' '${{ steps.expected.outcome }}' \
+              'Exact probes' '${{ steps.exact.outcome }}' \
+              'kani FunctionContracts' '${{ steps.contracts.outcome }}' \
+              verify_std_cmd '${{ steps.std.outcome }}' \
+              Reports '${{ steps.reports.outcome }}'
+          } >> "$GITHUB_STEP_SUMMARY"
