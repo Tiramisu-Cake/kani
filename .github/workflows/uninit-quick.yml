@@ -1,0 +1,176 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani JSON streaming focused CI
+on:
+  push:
+    branches:
+      - uninit-ci/kani-json-streaming-upstream-base-20261208
+      - uninit-ci/kani-json-streaming-upstream-fix-20261208
+
+env:
+  RUST_BACKTRACE: '1'
+  CARGO_TERM_COLOR: never
+  KANI_FAIL_ON_UNEXPECTED_DESCRIPTION: "true"
+  NO_COLOR: '1'
+
+jobs:
+  focused:
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/uninit-ci/kani-json-streaming-upstream-base-20261208' ||
+       github.ref == 'refs/heads/uninit-ci/kani-json-streaming-upstream-fix-20261208')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        id: checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity and report setup
+        id: source
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani-json-streaming-upstream-base-20261208) lane=base ;;
+            refs/heads/uninit-ci/kani-json-streaming-upstream-fix-20261208) lane=fix ;;
+            *) echo "Unsupported ref: $GITHUB_REF" >&2; exit 1 ;;
+          esac
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/kani-json-streaming-report"
+          {
+            printf 'event=%s\nref=%s\nsha=%s\n' "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$GITHUB_SHA"
+            git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+            sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+              kani-driver/src/cbmc_output_parser.rs \
+              kani-driver/src/cbmc_output_parser/contract_tests.rs \
+              .github/workflows/uninit-quick.yml .github/scripts/classify-libtest.py
+          } > "$RUNNER_TEMP/kani-json-streaming-report/source.txt"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format check
+        id: fmt
+        if: ${{ !cancelled() && steps.source.outcome == 'success' && steps.setup.outcome == 'success' }}
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.fmt.outcome == 'success' }}
+        run: |
+          echo "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+          cargo build-dev
+
+      - name: Built tools identity
+        id: tools
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          {
+            toolchain=$(rustup show active-toolchain)
+            printf '%s\n' "$toolchain"
+            [[ "$toolchain" == nightly-2026-11-23-* ]]
+            rustc -vV
+            cargo --version
+            test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+            kani --version --verbose
+            cbmc_version=$(cbmc --version)
+            printf '%s\n' "$cbmc_version"
+            [[ "$cbmc_version" =~ ^6\.11\.0([[:space:]]|$) ]]
+            goto-instrument --version
+            sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+            git diff --exit-code -- Cargo.lock
+          } > "$RUNNER_TEMP/kani-json-streaming-report/tools.txt"
+
+      - name: Clippy
+        id: clippy
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: kani-driver unit tests and lane classification
+        id: unit
+        if: ${{ !cancelled() && steps.clippy.outcome == 'success' }}
+        env:
+          LANE: ${{ steps.source.outputs.lane }}
+          REPORT_DIR: ${{ runner.temp }}/kani-json-streaming-report
+        run: |
+          set +e
+          cargo test --locked -p kani-driver -- --test-threads=1 \
+            > "$RUNNER_TEMP/kani-json-streaming-unit.log" 2>&1
+          cargo_status=$?
+          set -e
+          python3 .github/scripts/classify-libtest.py "$LANE" "$cargo_status" \
+            "$RUNNER_TEMP/kani-json-streaming-unit.log"
+
+      - name: Targeted expected and Kani output suites
+        id: suites
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+        env:
+          REPORT_DIR: ${{ runner.temp }}/kani-json-streaming-report
+        run: |
+          run_suite() {
+            local label=$1 suite=$2 mode=$3
+            shift 3
+            local output="$RUNNER_TEMP/kani-json-streaming-$label.log"
+            if ! cargo run --locked -p compiletest --quiet -- --suite "$suite" --mode "$mode" \
+              "$@" --no-fail-fast --timeout 2400 > "$output" 2>&1; then
+              tail -n 80 "$output"
+              return 1
+            fi
+            local summary
+            if ! summary=$(grep -E '^test result: ok[.] [1-9][0-9]* passed;' "$output"); then
+              printf 'Suite %s had no successful summary with a positive pass count\n' "$label" >&2
+              tail -n 80 "$output" >&2
+              return 1
+            fi
+            printf '%s\n' "$summary" | tee "$REPORT_DIR/$label.summary"
+          }
+          run_suite output-format ui expected regular-output-format- terse-output-format-
+          run_suite expected-cover expected expected cover/
+          run_suite kani-cover kani kani Cover/
+          run_suite export-json json-handler exec --exact '[exec] json-handler/basic-export'
+          run_suite concrete-playback script-based-pre exec --exact '[exec] script-based-pre/concrete_playback_e2e'
+
+      - name: Upload bounded identity and classification metadata
+        id: reports
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani-json-streaming-${{ steps.source.outputs.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kani-json-streaming-report/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Branch summary
+        if: ${{ always() }}
+        run: |
+          {
+            printf '### %s (%s)\n\nCommit `%s`\n\n' "$GITHUB_REF" '${{ steps.source.outputs.lane }}' "$GITHUB_SHA"
+            printf '| Step | Outcome |\n| --- | --- |\n'
+            printf '| %s | %s |\n' \
+              Checkout '${{ steps.checkout.outcome }}' \
+              Identity '${{ steps.source.outcome }}' \
+              Setup '${{ steps.setup.outcome }}' \
+              Format '${{ steps.fmt.outcome }}' \
+              Build '${{ steps.build.outcome }}' \
+              Tools '${{ steps.tools.outcome }}' \
+              Clippy '${{ steps.clippy.outcome }}' \
+              'Unit tests classification' '${{ steps.unit.outcome }}' \
+              'Targeted suites' '${{ steps.suites.outcome }}' \
+              Reports '${{ steps.reports.outcome }}'
+            if [[ '${{ steps.unit.outcome }}' == success ]]; then
+              cat "$RUNNER_TEMP/kani-json-streaming-report/unit-classification.json"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
