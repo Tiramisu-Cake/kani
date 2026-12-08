@@ -41,6 +41,7 @@ const RESULT_ITEM_PREFIX: &str = "  {\n    \"result\":";
 /// See the parser for more information on how they are processed.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum ParserItem {
     Program {
         program: String,
@@ -78,6 +79,7 @@ struct ResultStruct {
 /// Note: `reach` is not part of the parsed data, but it's useful to annotate
 /// its reachability status.
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct Property {
     pub description: String,
     #[serde(rename = "property")]
@@ -91,6 +93,7 @@ pub struct Property {
 
 /// Struct that represents a single property listed by `--show-properties`.
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ListedProperty {
     pub description: String,
     pub name: String,
@@ -100,6 +103,7 @@ pub struct ListedProperty {
 
 /// CBMC's somewhat-ish consistent format for naming properties.
 #[derive(Clone, Debug)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct PropertyId {
     pub fn_name: Option<String>,
     pub class: String,
@@ -258,6 +262,7 @@ impl PropertyId {
 /// Source locations may be completely empty, which is why
 /// all members are optional.
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct SourceLocation {
     pub column: Option<String>,
     pub file: Option<String>,
@@ -327,6 +332,7 @@ fn filepath(file: String) -> String {
 /// documented anywhere. So we ignore the rest for now.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct TraceItem {
     pub step_type: String,
     pub lhs: Option<String>,
@@ -339,6 +345,7 @@ pub struct TraceItem {
 /// Note: this struct can have a lot of different fields depending on the value type.
 /// The fields included right now are relevant to primitive types and arrays.
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct TraceValue {
     pub binary: Option<String>,
     pub data: Option<TraceData>,
@@ -349,6 +356,7 @@ pub struct TraceValue {
 
 /// Struct that represents an element of an array in a trace.
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct TraceArrayValue {
     pub value: TraceValue,
 }
@@ -356,6 +364,7 @@ pub struct TraceArrayValue {
 /// Enum that represents a trace data item.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum TraceData {
     NonBool(String),
     Bool(bool),
@@ -623,6 +632,9 @@ pub fn extract_results(mut items: Vec<ParserItem>) -> (Vec<ParserItem>, Option<V
         (items, None)
     }
 }
+
+#[cfg(test)]
+pub(crate) mod json_ui_fixtures;
 
 #[cfg(test)]
 mod tests {

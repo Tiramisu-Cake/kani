@@ -796,7 +796,7 @@ pub fn resolve_harness_timeout(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::args;
     use crate::cbmc_output_parser::{PropertyId, SourceLocation};
     use crate::metadata::tests::mock_proof_harness;
@@ -1132,6 +1132,55 @@ mod tests {
 
     fn verify(output: VerificationOutput) -> VerificationResult {
         VerificationResult::from(output, false, Instant::now())
+    }
+
+    pub(crate) fn fixture_verification(
+        mut output: VerificationOutput,
+        format: &OutputFormat,
+    ) -> VerificationResult {
+        let (filter, captured) = warning_capturing_filter(true, |item| {
+            kani_cbmc_output_filter(item, false, true, format, None)
+        });
+        output.processed_items = output.processed_items.into_iter().filter_map(filter).collect();
+        let mut result = verify(output);
+        (result.warnings, result.warnings_truncated) =
+            std::mem::take(&mut *captured.lock().unwrap()).into_parts();
+        result.runtime = Duration::ZERO;
+        result
+    }
+
+    #[test]
+    fn streamed_fixture_preserves_regular_and_terse_reports() {
+        use crate::cbmc_output_parser::json_ui_fixtures::{compare_fixture, json_ui_fixture};
+
+        let bytes = json_ui_fixture(1, 1);
+        for format in [OutputFormat::Regular, OutputFormat::Terse] {
+            let [buffered, streamed] =
+                compare_fixture(&bytes, 10).map(|output| fixture_verification(output, &format));
+            assert_eq!(streamed.status, VerificationStatus::Failure);
+            assert_eq!(streamed.results.as_ref().unwrap(), buffered.results.as_ref().unwrap());
+            let rendered = streamed.render(&format, false);
+            assert_eq!(rendered, buffered.render(&format, false));
+            assert_eq!(rendered.contains("Check 1:"), matches!(format, OutputFormat::Regular));
+            assert!(rendered.contains("1 of 2 cover properties satisfied"));
+            assert!(rendered.contains("Failed Checks: failed check"));
+        }
+    }
+
+    #[test]
+    fn streamed_cover_without_failed_checks_accepts_cbmc_exit_10() {
+        use crate::cbmc_output_parser::json_ui_fixtures::{compare_fixture, json_ui_fixture};
+
+        let mut events: serde_json::Value = serde_json::from_str(&json_ui_fixture(1, 1)).unwrap();
+        events[2]["result"].as_array_mut().unwrap().remove(1);
+        let bytes = format!("{}\n", serde_json::to_string_pretty(&events).unwrap());
+        for output in compare_fixture(&bytes, 10) {
+            let result = fixture_verification(output, &OutputFormat::Regular);
+            assert_eq!(result.status, VerificationStatus::Success);
+            let properties = result.results.unwrap();
+            assert_eq!(properties[1].status, CheckStatus::Satisfied);
+            assert_eq!(properties[2].status, CheckStatus::Unsatisfiable);
+        }
     }
 
     /// CBMC's exit status for complete results must not change the verdict the properties give.
