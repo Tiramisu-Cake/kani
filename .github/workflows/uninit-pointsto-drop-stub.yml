@@ -1,0 +1,147 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit points-to Drop and stub repro
+on:
+  push:
+    branches:
+      - uninit-ci/kani-pointsto-drop-stub-repro-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  repro:
+    if: github.ref == 'refs/heads/uninit-ci/kani-pointsto-drop-stub-repro-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+            .github/workflows/uninit-pointsto-drop-stub.yml \
+            tests/expected/uninit/pointsto-drop-stub/*
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Points-to Drop and stub tests
+        id: repro
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$GITHUB_WORKSPACE/build/pointsto-drop-stub"
+          sections="$output/sections"
+          build="$RUNNER_TEMP/pointsto-drop-stub-build"
+          mkdir -p "$sections" "$build"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            uninit/pointsto-drop-stub/ \
+            --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'pointsto-drop-stub compiletest exit=%s\n' "$status"
+
+          # fixture:harness:current outcome as recorded in `.expected`:correct outcome
+          cases=(
+            drop-pair:call_padded_late_read:FAILED:FAILED
+            drop-pair:scope_drop_late_read:SUCCESSFUL:FAILED
+            drop-pair:scope_drop_raw_read:FAILED:FAILED
+            drop-alone:drop_only_late_read:SUCCESSFUL:FAILED
+            drop-routes:mem_drop_late_read:SUCCESSFUL:FAILED
+            drop-routes:manually_drop_late_read:FAILED:FAILED
+            stub-pair:direct_padded_read:FAILED:FAILED
+            stub-pair:stub_adds_padding_read:SUCCESSFUL:FAILED
+            stub-pair:stub_moves_padding_read:SUCCESSFUL:FAILED
+            stub-pair:stub_removes_padding_read:SUCCESSFUL:SUCCESSFUL
+            contract-pair:plain_inner_read:FAILED:FAILED
+            contract-pair:contract_inner_read:SUCCESSFUL:FAILED
+            contract-pair:pad_target_check:SUCCESSFUL:SUCCESSFUL
+            contract-pair:asserted_pad_late_read:FAILED:FAILED
+            contract-pair:replaced_pad_late_read:SUCCESSFUL:FAILED
+          )
+          test_out() {
+            printf '%s/uninit/pointsto-drop-stub/%s/%s.%s\n' "$build" "$1" "$1" "$2"
+          }
+          for fixture in drop-pair drop-alone drop-routes stub-pair contract-pair; do
+            grep -qF "test [expected] expected/uninit/pointsto-drop-stub/$fixture.rs ... " \
+              "$output/compiletest.txt" || unexpected "$fixture did not run"
+            test -s "$(test_out "$fixture" out)" || unexpected "missing output of $fixture"
+            cp "$(test_out "$fixture" out)" "$output/$fixture.out"
+            if [[ -f "$(test_out "$fixture" err)" ]]; then
+              cp "$(test_out "$fixture" err)" "$output/$fixture.err"
+            fi
+          done
+
+          # Write the full output of each harness, from its `Checking harness` line to the next
+          # one, to its own section file. Files rather than pipes: `grep -q` would stop reading
+          # early and fail the pipeline with the writer's SIGPIPE under `pipefail`.
+          printf 'fixture\tharness\tresult\trecorded\tcorrect\tfailed_checks\n' > "$output/status.tsv"
+          for entry in "${cases[@]}"; do
+            IFS=: read -r fixture harness recorded correct <<< "$entry"
+            section="$sections/$fixture.$harness.txt"
+            awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
+              "$output/$fixture.out" > "$section"
+            printf '::group::%s %s\n' "$fixture" "$harness"
+            cat "$section"
+            printf '::endgroup::\n'
+            sed -nE 's/^VERIFICATION:- (SUCCESSFUL|FAILED)$/\1/p' "$section" > "$output/result.txt"
+            result=$(tr '\n' ' ' < "$output/result.txt")
+            result=${result% }
+            sed -n 's/^Failed Checks: //p' "$section" > "$output/failed.txt"
+            failed=$(paste -sd ';' "$output/failed.txt")
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "${result:-NONE}" \
+              "$recorded" "$correct" "$failed" >> "$output/status.tsv"
+          done
+          cat "$output/status.tsv"
+
+          missing=$(awk -F'\t' 'NR > 1 && $3 != "SUCCESSFUL" && $3 != "FAILED" {print $1 "." $2}' \
+            "$output/status.tsv")
+          [[ -z "$missing" ]] || unexpected "harnesses without a single verification result: $missing"
+          exit "$status"
+
+      - name: Upload sections
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pointsto-drop-stub
+          path: build/pointsto-drop-stub/
+          if-no-files-found: error
