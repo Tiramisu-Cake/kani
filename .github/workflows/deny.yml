@@ -14,6 +14,7 @@ on:
     # Run on changes to branches but not tags.
     branches:
       - '**'
+      - '!uninit-ci/kani-iter-select-recheck-20261210'
 
 jobs:
   audit:
