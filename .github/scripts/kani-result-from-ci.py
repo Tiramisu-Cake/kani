@@ -16,6 +16,7 @@ EXPECTED = (
     "function-contract/result_from_check.rs",
     "function-contract/result_from_replace.rs",
     "function-contract/result_from_unrestricted.rs",
+    "function-contract/result_from_unrestricted_object_bits_16.rs",
     "function-contract/result_from_order.rs",
     "function-contract/result_from_assert.rs",
     "function-contract/result_from_recursion.rs",

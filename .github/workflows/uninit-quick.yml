@@ -70,6 +70,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: CBMC object width argument test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/uninit-ci/result-from-fix-20261210' }}
+        run: cargo test -p kani-driver --bin kani-driver args::tests::check_cbmc_object_bits -- --exact
+
       - name: result_from expected, UI, and Kani suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
