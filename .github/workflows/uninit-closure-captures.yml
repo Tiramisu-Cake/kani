@@ -1,0 +1,197 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit closure captures
+on:
+  push:
+    branches:
+      - uninit-ci/kani-union-closure-enum-base-20261211
+      - uninit-ci/kani-union-closure-enum-fix-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  uninit:
+    if: >-
+      github.ref == 'refs/heads/uninit-ci/kani-union-closure-enum-base-20261211' ||
+      github.ref == 'refs/heads/uninit-ci/kani-union-closure-enum-fix-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+            .github/workflows/uninit-closure-captures.yml
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Expected uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$RUNNER_TEMP/closure-captures-expected"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'expected/uninit compiletest exit=%s\n' "$status"
+
+          test_name='[expected] expected/uninit/closure-captures/main.rs'
+          out="$output/uninit/closure-captures/main/main.out"
+          # Verify with the fix only.
+          fixed=(
+            move_closure_ok
+            move_closure_u64_ok
+            move_closure_assume_init_read_ok
+            move_closure_second_capture_ok
+            move_closure_reordered_captures_ok
+            move_closure_partly_initialized_ok
+          )
+          # Report an uninitialized read of this `MaybeUninit` type on both lanes.
+          declare -A reported=(
+            [move_closure_uninit_ub]=u8
+            [move_closure_reordered_captures_ub]=u64
+            [move_closure_partly_initialized_ub]=u8
+          )
+          # Verify on both lanes.
+          controls=(ref_closure_ok struct_field_ok)
+          uninit_read='Failed Checks: Undefined Behavior: Reading from an uninitialized pointer of type'
+          # Write the output of one harness, from its `Checking harness` line to the next one, to
+          # `section.txt`. A file rather than a pipe: `grep -q` would stop reading early and fail
+          # the pipeline with the writer's SIGPIPE under `pipefail`.
+          section() {
+            awk -v start="Checking harness $1..." '/^Checking harness /{p=($0==start)} p' "$out" \
+              > "$output/section.txt"
+            test -s "$output/section.txt" || unexpected "harness $1 did not run"
+          }
+          # Check that harness `$1` verifies (`$2` = SUCCESSFUL) or fails (`$2` = FAILED).
+          outcome() {
+            section "$1"
+            grep -qFx "VERIFICATION:- $2" "$output/section.txt" ||
+              unexpected "harness $1 is not $2"
+          }
+          grep -qF "test $test_name ... " "$output/compiletest.txt" ||
+            unexpected "$test_name did not run"
+          test -s "$out" || unexpected "missing output of $test_name"
+          for harness in "${!reported[@]}"; do
+            outcome "$harness" FAILED
+            reported_read="$uninit_read \`*const std::mem::MaybeUninit<${reported[$harness]}>\`"
+            grep -qF "$reported_read" "$output/section.txt" ||
+              unexpected "harness $harness does not report the uninitialized read"
+          done
+          for harness in "${controls[@]}"; do
+            outcome "$harness" SUCCESSFUL
+          done
+          failed=$(sed -nE 's/^test (.*) \.\.\. FAILED.*$/\1/p' "$output/compiletest.txt" | sort)
+
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani-union-closure-enum-base-20261211)
+              [[ "$status" -eq 1 && "$failed" == "$test_name" ]] ||
+                unexpected "base must fail only $test_name, failed: $failed"
+              for harness in "${fixed[@]}"; do
+                outcome "$harness" FAILED
+                grep -qF "$uninit_read" "$output/section.txt" ||
+                  unexpected "base harness $harness does not report an uninitialized read"
+              done
+              grep -qFx 'Complete - 2 successfully verified harnesses, 9 failures, 11 total.' "$out" ||
+                unexpected "base summary differs"
+              echo "EXPECTED_BASE_FAILURE: $test_name"
+              exit "$status"
+              ;;
+            refs/heads/uninit-ci/kani-union-closure-enum-fix-20261211)
+              [[ "$status" -eq 0 && -z "$failed" ]] || unexpected "fix expected/uninit failed"
+              grep -Fx "test $test_name ... ok" "$output/compiletest.txt" ||
+                unexpected "fix must run and pass $test_name"
+              for harness in "${fixed[@]}"; do
+                outcome "$harness" SUCCESSFUL
+              done
+              ;;
+            *) unexpected "unknown ref $GITHUB_REF" ;;
+          esac
+
+      - name: Kani Uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run -p compiletest --quiet -- --suite kani --mode kani Uninit/ \
+            --color never --force-rerun --no-fail-fast --timeout 2400
+
+      - name: Other suites with uninit checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$RUNNER_TEMP/closure-captures-other"
+          mkdir -p "$output"
+          # The suite, mode and filter of each other test that runs with `-Z uninit-checks`.
+          tests=(
+            'script-based-pre exec delayed-shared-body'
+            'script-based-pre exec mem-init-reinstrumentation'
+            'kani kani Quantifiers/helper_safety_checks.rs'
+            'kani kani Quantifiers/pure_exists_extra_ub.rs'
+            'expected expected quantifier-capture/uninit.rs'
+            'expected expected arbitrary/ptrs/pointer_inbounds.rs'
+            'ui expected quantifier-safety-checks'
+          )
+          for test in "${tests[@]}"; do
+            read -r suite mode filter <<< "$test"
+            status=0
+            cargo run -p compiletest --quiet -- --suite "$suite" --mode "$mode" "$filter" \
+              --color never --force-rerun --no-fail-fast --timeout 2400 \
+              > "$output/compiletest.txt" 2>&1 < /dev/null || status=$?
+            cat "$output/compiletest.txt"
+            printf '%s %s compiletest exit=%s\n' "$suite" "$filter" "$status"
+            grep -qE '^test .*\.\.\. ok$' "$output/compiletest.txt" ||
+              unexpected "no test of $suite $filter passed"
+            [[ "$status" -eq 0 ]] || unexpected "$suite $filter failed"
+          done
