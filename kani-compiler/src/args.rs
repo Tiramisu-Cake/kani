@@ -37,6 +37,9 @@ pub enum ReachabilityType {
 /// with. Usually stored in and accessible via [`crate::kani_queries::QueryDb`].
 #[derive(Debug, Default, Clone, clap::Parser)]
 pub struct Arguments {
+    /// Effective CBMC object width. Required when lowering pointer_offset_bits.
+    #[arg(long, hide = true)]
+    pub cbmc_object_bits: Option<u32>,
     /// Option used to disable asserting function contracts.
     #[clap(long)]
     pub no_assert_contracts: bool,

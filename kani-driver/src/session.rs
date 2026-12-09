@@ -1,10 +1,9 @@
 // Copyright Kani Contributors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::args::Timeout;
-use crate::args::VerificationArgs;
 use crate::args::autoharness_args::AutoharnessBounds;
 use crate::args::common::Verbosity;
+use crate::args::{DEFAULT_OBJECT_BITS, Timeout, VerificationArgs};
 use crate::util::render_command;
 use anyhow::{Context, Result, bail};
 use std::io::IsTerminal;
@@ -35,6 +34,9 @@ const FLAMEGRAPH_SAMPLING_RATE: &str = "8000"; // in Hz
 pub struct KaniSession {
     /// The common command-line arguments
     pub args: VerificationArgs,
+
+    /// The first explicit CBMC object width, if supplied through `--cbmc-args`.
+    pub(crate) cbmc_object_bits_override: Option<u32>,
 
     /// The autoharness-specific compiler arguments.
     /// Invariant: this field is_some() iff the autoharness subcommand is enabled.
@@ -78,11 +80,13 @@ pub enum InstallType {
 
 impl KaniSession {
     pub fn new(args: VerificationArgs) -> Result<Self> {
+        let cbmc_object_bits_override = args.cbmc_object_bits_override()?;
         init_logger(&args);
         let install = InstallType::new()?;
 
         Ok(KaniSession {
             args,
+            cbmc_object_bits_override,
             autoharness_compiler_flags: None,
             autoharness_bounds: AutoharnessBounds::default(),
             autoharness_default_unwind: None,
@@ -92,6 +96,10 @@ impl KaniSession {
             temporaries: Mutex::new(vec![]),
             runtime: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
         })
+    }
+
+    pub(crate) fn cbmc_object_bits(&self) -> u32 {
+        self.cbmc_object_bits_override.unwrap_or(DEFAULT_OBJECT_BITS)
     }
 
     /// Record a temporary file so we can cleanup after ourselves at the end.

@@ -89,7 +89,7 @@ pub fn print_stabilized_feature_warning(
 }
 
 // By default we configure CBMC to use 16 bits to represent the object bits in pointers.
-const DEFAULT_OBJECT_BITS: u32 = 16;
+pub(crate) const DEFAULT_OBJECT_BITS: u32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum_macros::EnumString)]
 enum TimeUnit {
@@ -491,13 +491,44 @@ impl VerificationArgs {
         !self.no_assertion_reach_checks
     }
 
-    /// Suppress our default value, if the user has supplied it explicitly in --cbmc-args
-    pub fn cbmc_object_bits(&self) -> Option<u32> {
-        if self.cbmc_args.contains(&OsString::from("--object-bits")) {
-            None
-        } else {
-            Some(DEFAULT_OBJECT_BITS)
+    /// Read the explicit CBMC override. CBMC 6.11 reads the first occurrence of
+    /// `--object-bits N` when the option is repeated.
+    pub(crate) fn cbmc_object_bits_override(&self) -> Result<Option<u32>, Error> {
+        let mut bits = None;
+        let mut args = self.cbmc_args.iter();
+        while let Some(arg) = args.next() {
+            if arg == "--object-bits" {
+                let value = args
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .filter(|value| value.bytes().all(|byte| byte.is_ascii_digit()))
+                    .and_then(|value| value.parse::<u32>().ok())
+                    .filter(|value| (1..usize::BITS).contains(value))
+                    .ok_or_else(|| {
+                        Error::raw(
+                            ErrorKind::InvalidValue,
+                            format!(
+                                "`--object-bits` requires a decimal integer between 1 and {}",
+                                usize::BITS - 1
+                            ),
+                        )
+                    })?;
+                bits.get_or_insert(value);
+            } else if arg.as_encoded_bytes().starts_with(b"--object-bits")
+                || arg.as_encoded_bytes().starts_with(b"-object-bits")
+            {
+                return Err(Error::raw(
+                    ErrorKind::InvalidValue,
+                    "Use `--cbmc-args --object-bits N` with a separate value for `--object-bits`.",
+                ));
+            } else if arg == "--" {
+                return Err(Error::raw(
+                    ErrorKind::InvalidValue,
+                    "CBMC does not support a `--` argument separator inside `--cbmc-args`.",
+                ));
+            }
         }
+        Ok(bits)
     }
 
     /// Given the string representation of an option, warn if it's enabled while
@@ -978,6 +1009,7 @@ impl ValidateArgs for VerificationArgs {
         };
 
         unstable()?;
+        self.cbmc_object_bits_override()?;
         conflicting_options()?;
         deprecated_stabilized_obsolete()?;
 
@@ -1269,6 +1301,37 @@ mod tests {
             cbmc_args,
             vec!["--json-ui"]
         );
+    }
+
+    #[test]
+    fn check_cbmc_object_bits() {
+        let parse = |cbmc_args: &[&str]| {
+            let mut argv = vec!["kani", "file.rs", "-Z", "unstable-options"];
+            if !cbmc_args.is_empty() {
+                argv.push("--cbmc-args");
+                argv.extend_from_slice(cbmc_args);
+            }
+            let opts = StandaloneArgs::try_parse_from(argv).unwrap().verify_opts;
+            opts.validate()?;
+            opts.cbmc_object_bits_override()
+        };
+
+        assert_eq!(parse(&[]).unwrap(), None);
+        assert_eq!(parse(&["--trace", "--object-bits", "12"]).unwrap(), Some(12));
+        assert_eq!(parse(&["--object-bits", "12", "--object-bits", "16"]).unwrap(), Some(12));
+        for args in [
+            &["--object-bits"][..],
+            &["--object-bits", "--trace"],
+            &["--object-bits", "0"],
+            &["--object-bits", "64"],
+            &["--object-bits", "12x"],
+            &["--object-bits", "+12"],
+            &["--object-bits=12"],
+            &["-object-bits", "12"],
+            &["--object-bits", "12", "--object-bits", "invalid"],
+        ] {
+            assert_eq!(parse(args).unwrap_err().kind(), ErrorKind::InvalidValue, "{args:?}");
+        }
     }
 
     #[test]

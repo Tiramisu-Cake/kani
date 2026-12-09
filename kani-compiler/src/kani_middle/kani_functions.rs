@@ -258,6 +258,8 @@ pub enum KaniHook {
     PointerObject,
     #[strum(serialize = "PointerOffsetHook")]
     PointerOffset,
+    #[strum(serialize = "PointerOffsetBitsHook")]
+    PointerOffsetBits,
     #[strum(serialize = "SafetyCheckHook")]
     SafetyCheck,
     #[strum(serialize = "SafetyCheckNoAssumeHook")]

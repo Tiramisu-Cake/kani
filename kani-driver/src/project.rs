@@ -434,6 +434,7 @@ fn std_build_fingerprint(std_path: &Path, outdir: &Path, session: &KaniSession) 
     hash_file(&session.kani_compiler, &mut hasher)?;
     // Cargo sees only the flag that names this folder, not the libraries in it.
     hash_tree(&lib_no_core_folder()?, outdir, &mut hasher)?;
+    put(&mut hasher, &session.cbmc_object_bits().to_le_bytes());
     for arg in std::env::args_os() {
         put(&mut hasher, arg.as_encoded_bytes());
     }

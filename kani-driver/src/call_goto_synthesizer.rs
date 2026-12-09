@@ -40,9 +40,9 @@ impl KaniSession {
         // 1. solver options
         self.handle_solver_args(&harness_metadata.attributes.solver, &mut args)?;
         // 2. object-bits option
-        if let Some(object_bits) = self.args.cbmc_object_bits() {
+        if self.cbmc_object_bits_override.is_none() {
             args.push("--object-bits".into());
-            args.push(object_bits.to_string().into());
+            args.push(self.cbmc_object_bits().to_string().into());
         }
         // 3. and array-as-uninterpreted-functions options, which should be included
         //    in the cbmc_args.

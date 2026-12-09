@@ -46,7 +46,8 @@ impl Parse for Slot {
 
 impl ResultFrom {
     pub(super) fn parse(attr: TokenStream, sig: &Signature) -> syn::Result<Self> {
-        let slots = Punctuated::<Slot, Token![,]>::parse_terminated.parse(attr)?;
+        let slots =
+            Punctuated::<Slot, Token![,]>::parse_terminated.parse(attr).map_err(reanchor_error)?;
         let return_type = return_type_to_type(&sig.output);
         let (tuple, types) = match ungroup(&return_type) {
             Type::Tuple(ty) if !ty.elems.is_empty() => (true, ty.elems.iter().collect::<Vec<_>>()),
@@ -55,14 +56,14 @@ impl ResultFrom {
         if slots.len() != types.len() {
             let message =
                 format!("`result_from` expects {} slots for this return type", types.len());
-            return Err(Error::new(return_type.span(), message));
+            return Err(error_at(return_type.span(), message));
         }
         let fields = slots
             .into_iter()
             .zip(types)
             .map(|(Slot(source), ty)| {
                 let Some(pointer) = explicit_pointer(ty) else {
-                    return Err(Error::new(
+                    return Err(error_at(
                         ty.span(),
                         "`result_from` requires a raw pointer or a tuple of raw pointers as the return type",
                     ));
@@ -79,7 +80,7 @@ impl ResultFrom {
                     let message = format!(
                         "`result_from` candidate `{source}` must name a raw pointer parameter"
                     );
-                    return Err(Error::new(source.span(), message));
+                    return Err(error_at(source.span(), message));
                 }
                 Ok(Field { pointer: pointer.clone(), source })
             })
@@ -147,6 +148,21 @@ impl ResultFrom {
             syn::parse_quote!({ #field })
         }
     }
+}
+
+fn error_at(span: Span, message: impl std::fmt::Display) -> Error {
+    // Keep the diagnostic location without giving syn's compile_error path
+    // the hygiene of tokens from a Rust 2015 crate.
+    Error::new(Span::call_site().located_at(span), message)
+}
+
+fn reanchor_error(error: Error) -> Error {
+    let mut errors = error.into_iter().map(|error| error_at(error.span(), error));
+    let mut combined = errors.next().expect("syn::Error always contains an error");
+    for error in errors {
+        combined.combine(error);
+    }
+    combined
 }
 
 fn ungroup(ty: &Type) -> &Type {

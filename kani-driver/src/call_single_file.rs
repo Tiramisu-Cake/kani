@@ -140,6 +140,10 @@ impl KaniSession {
     pub fn kani_compiler_local_flags(&self) -> Vec<KaniArg> {
         let mut flags: Vec<KaniArg> = vec![];
 
+        if !self.args.uses_llbc_backend() {
+            flags.push(format!("--cbmc-object-bits={}", self.cbmc_object_bits()).into());
+        }
+
         if self.args.no_assert_overrides {
             flags.push("--no-assert-overrides".into());
         }

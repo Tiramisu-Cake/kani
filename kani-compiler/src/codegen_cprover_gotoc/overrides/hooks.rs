@@ -667,6 +667,59 @@ impl GotocHook for PointerOffset {
     }
 }
 
+/// Return the number of bits CBMC reserves for a pointer's offset.
+struct PointerOffsetBits;
+impl GotocHook for PointerOffsetBits {
+    fn hook_applies(
+        &self,
+        _tcx: TyCtxt,
+        _instance: Instance,
+        _instance_name: &str,
+        _kani_tool_attr: Option<&String>,
+    ) -> bool {
+        unreachable!("{UNEXPECTED_CALL}")
+    }
+
+    fn handle(
+        &self,
+        gcx: &mut GotocCtx,
+        _instance: Instance,
+        fargs: Vec<Expr>,
+        assign_to: &Place,
+        target: Option<BasicBlockIdx>,
+        span: Span,
+    ) -> Stmt {
+        assert!(fargs.is_empty());
+        let pointer_width = gcx.symbol_table.machine_model().pointer_width;
+        let offset_bits = match gcx.queries.args().cbmc_object_bits.map(u64::from) {
+            Some(bits) if (1..pointer_width).contains(&bits) => pointer_width - bits,
+            bits => {
+                let message = match bits {
+                    None => "missing effective CBMC object width for pointer_offset_bits; invoke the compiler through Kani"
+                        .to_owned(),
+                    Some(bits) => format!(
+                        "CBMC object width {bits} must be positive and less than pointer width {pointer_width}"
+                    ),
+                };
+                utils::span_err(gcx.tcx, span, message);
+                gcx.tcx.dcx().abort_if_errors();
+                unreachable!("missing or invalid CBMC object width should have aborted compilation")
+            }
+        };
+        let target = target.unwrap();
+        let loc = gcx.codegen_caller_span_stable(span);
+        let ret_place = unwrap_or_return_codegen_unimplemented_stmt!(
+            gcx,
+            gcx.codegen_place_stable(assign_to, loc)
+        );
+        let value = Expr::int_constant(offset_bits, ret_place.goto_expr.typ().clone());
+        Stmt::block(
+            vec![ret_place.goto_expr.assign(value, loc), Stmt::goto(bb_label(target), loc)],
+            loc,
+        )
+    }
+}
+
 struct RustAlloc;
 // Removing this hook causes regression failures.
 // https://github.com/model-checking/kani/issues/1170
@@ -1720,6 +1773,7 @@ pub fn fn_hooks() -> GotocHooks {
         (KaniHook::IsAllocated, Rc::new(IsAllocated)),
         (KaniHook::PointerObject, Rc::new(PointerObject)),
         (KaniHook::PointerOffset, Rc::new(PointerOffset)),
+        (KaniHook::PointerOffsetBits, Rc::new(PointerOffsetBits)),
         (KaniHook::UnsupportedCheck, Rc::new(UnsupportedCheck)),
         (KaniHook::UntrackedDeref, Rc::new(UntrackedDeref)),
         (KaniHook::InitContracts, Rc::new(InitContracts)),

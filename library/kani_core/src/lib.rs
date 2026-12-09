@@ -648,9 +648,19 @@ macro_rules! kani_intrinsics {
                 super::mem::pointer_object(left) == super::mem::pointer_object(right)
             }
 
+            #[kanitool::fn_marker = "PointerOffsetBitsHook"]
+            #[inline(never)]
+            fn pointer_offset_bits() -> u32 {
+                super::kani_intrinsic()
+            }
+
             /// Generate a thin raw pointer with the candidate's object and an arbitrary offset.
             pub fn raw_from<T, U>(candidate: *const U) -> *const T {
-                candidate.cast::<T>().wrapping_byte_offset(super::any::<isize>())
+                // Sign-extend exactly the bits used for offsets so each encoded
+                // offset has one displacement in the generator's domain.
+                let shift = isize::BITS - pointer_offset_bits();
+                let displacement = (super::any::<isize>() << shift) >> shift;
+                candidate.cast::<T>().wrapping_byte_offset(displacement)
             }
 
             /// Helper trait for code generation for `modifies` contracts.

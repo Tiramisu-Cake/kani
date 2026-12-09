@@ -265,9 +265,9 @@ impl KaniSession {
     ) -> Result<Vec<OsString>> {
         let mut args = self.cbmc_check_flags();
 
-        if let Some(object_bits) = self.args.cbmc_object_bits() {
+        if self.cbmc_object_bits_override.is_none() {
             args.push("--object-bits".into());
-            args.push(object_bits.to_string().into());
+            args.push(self.cbmc_object_bits().to_string().into());
         }
 
         if let Some(unwind_value) =
