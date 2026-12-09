@@ -1,0 +1,234 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+#
+# Compare Kani main 2ab619d529 with the kani5172 follow-up e00f4e99d2 in one job: the explicit tail
+# call UI suite on both builds, then compile time and peak RSS under -Z uninit-checks, alternating
+# the builds input by input. The job reports numbers only.
+name: Uninit Quick
+on:
+  push:
+    branches:
+      - uninit-ci/kani5172-measure-20261209
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  MAIN_COMMIT: 2ab619d529aca4f3f24a175a4874adc0ae5b3f02
+  FIX_COMMIT: e00f4e99d2606c3765fff0829e69fe7ede8fec60
+  FIX_TREE: 2e725569b78ab848405685f22e1857e5f48490ab
+  FIX_PATCH_SHA256: 99df8be25cce6dddc0702e02aa3b64184e4316b0766a675de09e0d14b270764d
+  UI_TEST_BLOB: bca2919658139cacb27a3c30b3444310edcf9699
+  UI_EXPECTED_BLOB: 23ab756f885fa3c9ccc0939f92046db366da2f49
+  MEASURE_DIR: .github/kani5172-measure
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/uninit-ci/kani5172-measure-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$MAIN_COMMIT"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          # Outside .github the head is main plus the new UI test, and nothing else.
+          changed=$(git diff --name-only HEAD^ HEAD -- . ':(exclude).github' | sort)
+          printf '%s\n' "$changed"
+          test "$changed" = "$(printf '%s\n' \
+            tests/ui/explicit-tail-calls/uninit-union-tuple.expected \
+            tests/ui/explicit-tail-calls/uninit-union-tuple.rs)"
+          test "$(git rev-parse HEAD:tests/ui/explicit-tail-calls/uninit-union-tuple.rs)" = "$UI_TEST_BLOB"
+          test "$(git rev-parse HEAD:tests/ui/explicit-tail-calls/uninit-union-tuple.expected)" = "$UI_EXPECTED_BLOB"
+          echo "$FIX_PATCH_SHA256  $MEASURE_DIR/fix.patch" | sha256sum -c -
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-quick.yml \
+            "$MEASURE_DIR"/*
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          echo "FIX_ROOT=$RUNNER_TEMP/kani-fix" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/kani5172-measure-out" >> "$GITHUB_ENV"
+
+      - name: Free disk space for two Kani builds
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Prepare the fix tree from the patch
+        id: fix_tree
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          git worktree add --detach "$FIX_ROOT" HEAD^
+          git -C "$FIX_ROOT" apply --index "$GITHUB_WORKSPACE/$MEASURE_DIR/fix.patch"
+          git -C "$FIX_ROOT" diff --quiet
+          tree=$(git -C "$FIX_ROOT" write-tree)
+          printf 'fix tree=%s expected=%s\n' "$tree" "$FIX_TREE"
+          test "$tree" = "$FIX_TREE"
+          cd "$FIX_ROOT"
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --depth 1
+          cd "$GITHUB_WORKSPACE"
+          for f in rust-toolchain.toml Cargo.lock kani-dependencies; do
+            cmp "$f" "$FIX_ROOT/$f"
+          done
+          diff <(git submodule status | awk '{print $1, $2}') \
+            <(git -C "$FIX_ROOT" submodule status | awk '{print $1, $2}')
+          git -C "$FIX_ROOT" diff --cached --stat HEAD
+          df -h /
+
+      - name: Build Kani main
+        id: build_main
+        if: ${{ !cancelled() && steps.fix_tree.outcome == 'success' }}
+        run: |
+          start=$SECONDS
+          cargo build-dev --release
+          echo "main build seconds=$((SECONDS - start))"
+          df -h /
+
+      - name: Build Kani fix
+        id: build_fix
+        if: ${{ !cancelled() && steps.build_main.outcome == 'success' }}
+        working-directory: ${{ runner.temp }}/kani-fix
+        run: |
+          start=$SECONDS
+          cargo build-dev --release
+          echo "fix build seconds=$((SECONDS - start))"
+          df -h /
+
+      - name: Built tools identity
+        id: identity
+        if: ${{ !cancelled() && steps.build_fix.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          for root in "$GITHUB_WORKSPACE" "$FIX_ROOT"; do
+            for bin in kani-driver kani-compiler; do
+              test -x "$root/target/kani/bin/$bin" || { echo "UNEXPECTED: missing $root/target/kani/bin/$bin" >&2; exit 2; }
+            done
+          done
+          record() {
+            local build=$1 root=$2 tree=$3
+            jq -n --arg build "$build" --arg root "$root" --arg tree "$tree" \
+              --arg version "$("$root/scripts/kani" --version)" \
+              --arg driver "$(sha256sum < "$root/target/kani/bin/kani-driver" | cut -d' ' -f1)" \
+              --arg compiler "$(sha256sum < "$root/target/kani/bin/kani-compiler" | cut -d' ' -f1)" \
+              --arg rustc "$(cd "$root" && rustc -vV)" \
+              '{build: $build, root: $root, source_tree: $tree, profile: "release",
+                build_command: "cargo build-dev --release", kani_version: $version,
+                kani_driver_sha256: $driver, kani_compiler_sha256: $compiler, rustc: $rustc}'
+          }
+          jq -n \
+            --argjson main "$(record main "$GITHUB_WORKSPACE" "$(git rev-parse HEAD^{tree})")" \
+            --argjson fix "$(record fix "$FIX_ROOT" "$(git -C "$FIX_ROOT" write-tree)")" \
+            --arg head "$GITHUB_SHA" --arg main_commit "$MAIN_COMMIT" --arg fix_commit "$FIX_COMMIT" \
+            '{ci_head: $head, main_commit: $main_commit, fix_commit: $fix_commit,
+              main_build: ($main + {note: "built from the CI head; its sources outside .github and the new UI test equal main_commit"}),
+              fix_build: ($fix + {note: "main_commit worktree with fix.patch applied; tree equals fix_commit"})}' \
+            > "$OUT/builds.json"
+          cat "$OUT/builds.json"
+          cmp -s "$GITHUB_WORKSPACE/target/kani/bin/kani-compiler" "$FIX_ROOT/target/kani/bin/kani-compiler" &&
+            { echo "UNEXPECTED: identical kani-compiler binaries" >&2; exit 2; } || true
+
+      - name: Explicit tail call UI tests on both builds
+        id: ui
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          set -uo pipefail
+          fixture=explicit-tail-calls/uninit-union-tuple
+          for build in main fix; do
+            if [[ $build == main ]]; then root=$GITHUB_WORKSPACE; else root=$FIX_ROOT; fi
+            output="$OUT/ui-$build"
+            mkdir -p "$output"
+            status=0
+            (cd "$root" && PATH="$root/scripts:$PATH" cargo run -p compiletest --quiet -- \
+              --suite ui --mode expected explicit-tail-calls --color never --force-rerun \
+              --no-fail-fast --build-base "$output" --timeout 2400) \
+              > "$output/compiletest.txt" 2>&1 || status=$?
+            cat "$output/compiletest.txt"
+            printf '%s explicit-tail-calls UI compiletest exit=%s\n' "$build" "$status"
+            python3 -I "$GITHUB_WORKSPACE/$MEASURE_DIR/measure.py" ui-record --build "$build" \
+              --compiletest-exit "$status" --compiletest-log "$output/compiletest.txt" \
+              --fixture-prefix "$output/$fixture/uninit-union-tuple" \
+              --expected-file "$root/tests/ui/$fixture.expected" \
+              --test-name "[expected] ui/$fixture.rs" --out "$OUT/ui-$build.json" || exit 2
+          done
+
+      - name: Measure compile time and peak RSS
+        id: measure
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        timeout-minutes: 55
+        run: |
+          set -euo pipefail
+          nproc
+          free -m
+          # Stop measuring in time for Summarize and upload: 90 job minutes minus elapsed time
+          # minus 5 minutes, at most 53 minutes for this 55-minute step.
+          limit=$(( 90 * 60 - ($(date +%s) - JOB_START) - 300 ))
+          (( limit > 3180 )) && limit=3180
+          (( limit < 60 )) && limit=60
+          echo "measurement step limit=${limit}s"
+          python3 -I "$MEASURE_DIR/measure.py" run --main-root "$GITHUB_WORKSPACE" \
+            --fix-root "$FIX_ROOT" --input-root "$GITHUB_WORKSPACE" --inputs "$MEASURE_DIR/inputs.txt" \
+            --out "$OUT" --rounds-min 5 --rounds-max 7 --budget-s 2700 --timeout-s 600 \
+            --step-limit-s "$limit"
+
+      - name: Summarize
+        id: summarize
+        if: ${{ always() && steps.identity.outcome == 'success' }}
+        run: |
+          python3 -I "$MEASURE_DIR/measure.py" summarize --inputs "$MEASURE_DIR/inputs.txt" \
+            --runs "$OUT/runs.jsonl" --meta "$OUT/meta.json" --builds "$OUT/builds.json" \
+            --ui-main "$OUT/ui-main.json" --ui-fix "$OUT/ui-fix.json" --out "$OUT/summary.json"
+
+      - name: Upload measurement artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani5172-followup-measure-${{ github.sha }}
+          path: ${{ runner.temp }}/kani5172-measure-out
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Check run completeness
+        if: ${{ always() && steps.identity.outcome == 'success' }}
+        run: |
+          python3 -I - "$OUT/summary.json" <<'EOF'
+          import json, sys
+          s = json.load(open(sys.argv[1]))
+          problems = []
+          for build in ("main", "fix"):
+              ui = (s.get("ui") or {}).get(build)
+              if not ui or not ui.get("expectation_met"):
+                  problems.append(f"UNEXPECTED_UI {build}")
+          run = s.get("run")
+          if not run or run.get("incomplete"):
+              problems.append(f"RUN_INCOMPLETE {(run or {}).get('stop_reason')}")
+          if s.get("min_pairs", 0) < 5:
+              problems.append(f"PAIRS_BELOW_5 {s.get('min_pairs')}")
+          for path in s.get("exit_mismatch", []):
+              problems.append(f"EXIT_MISMATCH {path}")
+          for entry in s.get("noncomparable", []):
+              problems.append(f"NONCOMPARABLE {entry['path']}: {'; '.join(entry['reasons'])}")
+          print("\n".join(problems) or
+                "COMPLETE: UI expectations met, every input comparable with >= 5 pairs")
+          sys.exit(1 if problems else 0)
+          EOF

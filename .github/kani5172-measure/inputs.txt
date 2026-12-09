@@ -1,0 +1,55 @@
+# Inputs for the kani5172 follow-up compile-time comparison. One path per line, relative to the
+# repository root. Every input is compiled with its own `kani-flags` and `compile-flags` headers
+# plus `--only-codegen`; all of them carry `-Z uninit-checks`.
+
+# Delayed UB: the points-to analysis runs and resolves every call it visits.
+tests/expected/uninit/delayed-ub/delayed-ub.rs
+tests/expected/uninit/delayed-ub-overapprox.rs
+tests/expected/uninit/delayed-ub-cross-crate-ctor/main.rs
+tests/kani/Uninit/delayed_ub_cross_crate_ctor.rs
+tests/expected/uninit/delayed-ub-unsupported-call/main.rs
+tests/expected/uninit/recursive-delayed/repeated-calls.rs
+tests/expected/uninit/dyn-pointee-write/main.rs
+tests/kani/Uninit/delayed_ub_cyclic_points_to.rs
+tests/kani/Uninit/delayed_ub_fn_ptr_in_std.rs
+tests/expected/uninit/access-padding-via-cast/access-padding-via-cast.rs
+tests/expected/uninit/transmute-ptr-to-ref/main.rs
+
+# Unions, including union arguments and tuple-spread closures.
+tests/expected/uninit/unions.rs
+tests/expected/uninit/nested-unions/main.rs
+tests/expected/uninit/union-writes/main.rs
+tests/expected/uninit/transmute-into-nested-union/main.rs
+tests/expected/uninit/intrinsic-fallback-unions/main.rs
+tests/expected/uninit/uninhabited-union-field/uninhabited-union-field.rs
+tests/expected/uninit/closure-arguments/main.rs
+tests/expected/uninit/closure-and-niche-layouts/main.rs
+tests/expected/uninit/multiple-instrumentations.rs
+
+# Ordinary calls into std, intrinsics and copies.
+tests/expected/uninit/intrinsics/intrinsics.rs
+tests/expected/uninit/atomic/atomic.rs
+tests/kani/Uninit/atomic_store.rs
+tests/kani/Uninit/fallback_intrinsic.rs
+tests/expected/uninit/trait-objects/main.rs
+tests/expected/uninit/multi-element-copy/main.rs
+tests/expected/uninit/copy/expose_padding_via_copy_convoluted.rs
+tests/expected/uninit/copy/read_after_copy.rs
+tests/expected/uninit/vec-read-uninit/vec-read-uninit.rs
+tests/expected/uninit/vec-read-bad-len/vec-read-bad-len.rs
+tests/kani/Uninit/vec-read-init.rs
+tests/expected/uninit/alloc-to-slice/alloc-to-slice.rs
+tests/kani/Uninit/alloc-zeroed-to-slice.rs
+tests/expected/uninit/access-static-padding.rs
+tests/expected/uninit/access-padding-uninit/access-padding-enum-multiple-variants.rs
+tests/expected/uninit/transmute-padding/transmute_padding.rs
+
+# Unsupported calls: function pointers, trait objects and generated code.
+tests/expected/uninit/unresolved-calls/fn-pointer-plain.rs
+tests/expected/uninit/unresolved-calls/fn-pointer-seeded.rs
+tests/expected/uninit/unresolved-calls/virtual-plain.rs
+tests/expected/uninit/unresolved-calls/virtual-seeded.rs
+tests/expected/uninit/unresolved-calls/generated-positive-seeded.rs
+
+# Synthetic stress input: a callee with thousands of basic blocks and 256 call sites.
+.github/kani5172-measure/stress_many_call_sites.rs
