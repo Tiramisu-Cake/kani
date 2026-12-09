@@ -407,6 +407,14 @@ fn has_union_bytes(ty: Ty) -> bool {
     ty.kind().is_union() || has_nested_union(ty)
 }
 
+/// Whether a by-value argument or result has a known layout with no union bytes.
+fn has_union_free_value_layout(ty: Ty) -> bool {
+    !ty.kind().is_union()
+        && PointeeInfo::from_ty(ty).is_ok_and(|info| {
+            matches!(info.layout(), PointeeLayout::Sized { union_mask, .. } if union_mask.is_empty())
+        })
+}
+
 /// The state of the bytes of a `dst_ty` value transmuted from a `src_ty` value without unions: a
 /// byte of a union nested in `dst_ty` is initialized exactly when the corresponding byte of
 /// `src_ty` is a data byte, and the other bytes are marked as for any write of `dst_ty`. `None` if
@@ -684,7 +692,18 @@ impl MirVisitor for CheckUninitVisitor<'_, '_> {
                             Some(target) => {
                                 self.instrument_call_with_body(&target, args, destination)
                             }
-                            _ => self.push_target(MemoryInitOp::Unsupported { reason }),
+                            None if func_ty.kind().is_fn_ptr()
+                                && args.iter().all(|arg| {
+                                    has_union_free_value_layout(arg.ty(&self.locals).unwrap())
+                                })
+                                && has_union_free_value_layout(
+                                    destination.ty(&self.locals).unwrap(),
+                                ) =>
+                            {
+                                // Diagnostic census only: points-to still skips the unknown
+                                // callee's effects, so this can miss initialization checks.
+                            }
+                            None => self.push_target(MemoryInitOp::Unsupported { reason }),
                         }
                         // Publish entry loads and operand checks through the terminator epilogue.
                         break 'call;
