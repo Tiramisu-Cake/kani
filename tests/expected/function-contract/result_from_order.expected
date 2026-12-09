@@ -1,0 +1,22 @@
+Checking harness check_outer...
+Checking harness check_inner...
+Status: SUCCESS\
+Description: "result_from: result must have the same object as p"
+Checking harness replace_both...
+Status: SUCCESS\
+Description: "Outer clause preserves modifies and old"
+Status: SUCCESS\
+Description: "Inner clause preserves modifies and old"
+Status: SUCCESS\
+Description: "Outer clause excludes a different object"
+Status: SUCCESS\
+Description: "Inner clause excludes a different object"
+Status: SATISFIED\
+Description: "Outer clause can return p"
+Status: SATISFIED\
+Description: "Outer clause can return p.add(1)"
+Status: SATISFIED\
+Description: "Inner clause can return p"
+Status: SATISFIED\
+Description: "Inner clause can return p.add(1)"
+Complete - 3 successfully verified harnesses, 0 failures, 3 total.

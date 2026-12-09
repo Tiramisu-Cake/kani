@@ -1,0 +1,9 @@
+Checking harness assert_keeps_entry_object...
+Checking harness assert_rejects_reassigned_object...
+Status: SUCCESS\
+Description: "result_from: result must have the same object as p"
+Status: FAILURE\
+Description: "result_from: result must have the same object as p"
+Failed Checks: result_from: result must have the same object as p
+Verification failed for - assert_rejects_reassigned_object
+Complete - 1 successfully verified harnesses, 1 failures, 2 total.

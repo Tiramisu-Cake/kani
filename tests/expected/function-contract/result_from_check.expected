@@ -1,0 +1,5 @@
+Checking harness check_wrong_object...
+Status: FAILURE\
+Description: "result_from: result must have the same object as p"
+Failed Checks: result_from: result must have the same object as p
+VERIFICATION:- FAILED

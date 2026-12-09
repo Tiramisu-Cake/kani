@@ -1,0 +1,17 @@
+Checking harness check_step...
+Checking harness check_zst_step...
+Checking harness replace_step...
+Status: SUCCESS\
+Description: "Replace excludes a different object"
+Status: SATISFIED\
+Description: "Replace can return p.add(1)"
+Status: SATISFIED\
+Description: "Replace can return p.wrapping_sub(1)"
+Status: FAILURE\
+Description: "Replace must always return p.add(1)"
+Failed Checks: Replace must always return p.add(1)
+Checking harness replace_zst_step...
+Status: SATISFIED\
+Description: "Replace can shift a ZST pointer by one byte"
+Verification failed for - replace_step
+Complete - 3 successfully verified harnesses, 1 failures, 4 total.
