@@ -1,0 +1,176 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Guarded Dispatch Probe
+on:
+  push:
+    branches:
+      - uninit-ci/kani-guarded-dispatch-probe-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  uninit:
+    if: github.ref == 'refs/heads/uninit-ci/kani-guarded-dispatch-probe-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-guarded-dispatch-probe.yml
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        run: cargo build-dev
+
+      - name: Built tools identity
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Check guarded dispatch outcomes
+        run: |
+          problems=0
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            problems=$((problems + 1))
+          }
+
+          output="$RUNNER_TEMP/kani-guarded-dispatch-probe"
+          fixture='uninit/guarded-dispatch-probe/main'
+          test_name="[expected] expected/$fixture.rs"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            --exact "$test_name" --color never --force-rerun --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'compiletest exit=%s\n' "$status"
+          stdout="$output/$fixture/main.out"
+          if ! test -s "$stdout"; then
+            echo "UNEXPECTED: missing output for $test_name" >&2
+            exit 2
+          fi
+          cat "$stdout"
+
+          # One row per check of a harness: name, status and description, tab-separated. Sections
+          # and tables go to files, never through a pipe into `grep -q`, which would stop reading
+          # early and fail the writer with SIGPIPE under `pipefail`.
+          table() {
+            local harness=$1
+            awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
+              "$stdout" > "$output/$harness.section"
+            awk '/^Check [0-9]+: / { sub(/^Check [0-9]+: /, ""); name = $0; status = ""; next }
+                 /^[[:space:]]+- Status: / { sub(/^[[:space:]]+- Status: /, ""); status = $0; next }
+                 /^[[:space:]]+- Description: "/ {
+                   sub(/^[[:space:]]+- Description: "/, ""); sub(/"$/, "")
+                   if (name != "") print name "\t" status "\t" $0
+                   name = ""; next
+                 }' "$output/$harness.section" > "$output/$harness.tsv"
+          }
+          # Rows whose name matches the ERE `$2`, status the ERE `$3`, and whose description
+          # contains the string `$4`.
+          rows() {
+            NAME=$2 STATUS=$3 DESC=$4 awk -F'\t' '
+              $1 ~ ENVIRON["NAME"] && $2 ~ ENVIRON["STATUS"] &&
+                (ENVIRON["DESC"] == "" || index($3, ENVIRON["DESC"]) > 0) { n++ }
+              END { print n + 0 }' "$output/$1.tsv"
+          }
+
+          uninit='Undefined Behavior: Reading from an uninitialized pointer of type `'
+          barrier='Kani does not support memory initialization checks across calls through function pointers.'
+          failed='^(FAILURE|ERROR)$'
+
+          # check HARNESS VERDICT [FAILED_NAME_ERE FAILED_DESCRIPTION]: the verdict, and that the
+          # harness fails exactly through the given checks, at least one of them.
+          check() {
+            local harness=$1 verdict=$2 name=${3:-} desc=${4:-}
+            table "$harness"
+            [[ "$(grep -cxF "Checking harness $harness..." "$output/$harness.section")" -eq 1 ]] ||
+              unexpected "$harness: missing or duplicate section"
+            grep -qxF "VERIFICATION:- $verdict" "$output/$harness.section" ||
+              unexpected "$harness: verdict is not $verdict"
+            local all expected=0
+            all=$(rows "$harness" '' "$failed" '')
+            if [[ -n "$name" ]]; then
+              expected=$(rows "$harness" "$name" "$failed" "$desc")
+              [[ "$expected" -ge 1 ]] || unexpected "$harness: no failed check $name"
+            fi
+            [[ "$all" -eq "$expected" ]] ||
+              unexpected "$harness: $((all - expected)) other failed checks"
+          }
+          # require HARNESS NAME_ERE STATUS_ERE DESCRIPTION: at least one such check.
+          require() {
+            [[ "$(rows "$@")" -ge 1 ]] || unexpected "$1: no check $2 with status $3: $4"
+          }
+
+          # The barrier has no reachability check: an `assert(false)` that holds was not reached.
+          not_reached='^(SUCCESS|UNREACHABLE)$'
+          barrier_in_dispatch='^dispatch\.unsupported_construct\.[0-9]+$'
+          late_read='^read_slot\.safety_check\.[0-9]+$'
+
+          # (a) A known target: the barrier in `dispatch` is present and not reached.
+          for harness in direct_known direct_assumed closure_known; do
+            check "$harness" SUCCESSFUL
+            require "$harness" "$barrier_in_dispatch" "$not_reached" "$barrier"
+            require "$harness" '\.cover\.[0-9]+$' '^SATISFIED$' "$harness reaches the end"
+          done
+          # (b) Two listed targets: both direct calls happen, the barrier is not reached, and only
+          # the late read fails.
+          for harness in direct_two_targets closure_two_targets; do
+            check "$harness" FAILED "$late_read" "$uninit"
+            require "$harness" "$late_read" "$failed" "${uninit}*const u8\`"
+            require "$harness" "$barrier_in_dispatch" "$not_reached" "$barrier"
+            require "$harness" '\.cover\.[0-9]+$' '^SATISFIED$' "$harness calls the first target"
+            require "$harness" '\.cover\.[0-9]+$' '^SATISFIED$' "$harness calls the second target"
+          done
+          # (c) A target outside the list stops at the barrier in `dispatch`.
+          for harness in direct_excluded closure_excluded; do
+            check "$harness" FAILED "$barrier_in_dispatch" "$barrier"
+          done
+          # The standard shim for a function pointer `F` makes the indirect call itself. A barrier
+          # named after `invoke` would mean the shim was inlined there.
+          check fn_pointer_shim FAILED 'call_mut.*\.unsupported_construct\.[0-9]+$' "$barrier"
+
+          grep -qxF 'Complete - 3 successfully verified harnesses, 5 failures, 8 total.' "$stdout" ||
+            unexpected 'wrong harness totals'
+          grep -qxF "test $test_name ... ok" "$output/compiletest.txt" ||
+            unexpected "$test_name did not pass (compiletest exit $status)"
+
+          echo '--- Checks that are not SUCCESS, per harness:'
+          for harness in direct_known direct_assumed direct_two_targets direct_excluded \
+            closure_known closure_two_targets closure_excluded fn_pointer_shim; do
+            echo "== $harness"
+            awk -F'\t' '$2 != "SUCCESS"' "$output/$harness.tsv"
+          done
+          if [[ "$problems" -ne 0 ]]; then
+            echo "UNEXPECTED: $problems mismatches" >&2
+            exit 2
+          fi
+          echo 'All guarded dispatch outcomes as expected.'

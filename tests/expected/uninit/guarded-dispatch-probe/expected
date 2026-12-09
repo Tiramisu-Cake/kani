@@ -1,0 +1,32 @@
+Checking harness direct_known...
+Checking harness direct_assumed...
+Checking harness direct_two_targets...
+Checking harness direct_excluded...
+Checking harness closure_known...
+Checking harness closure_two_targets...
+Checking harness closure_excluded...
+Checking harness fn_pointer_shim...
+Status: SATISFIED\
+Description: "direct_known reaches the end"
+Status: SATISFIED\
+Description: "direct_assumed reaches the end"
+Status: SATISFIED\
+Description: "closure_known reaches the end"
+Status: SATISFIED\
+Description: "direct_two_targets calls the first target"
+Status: SATISFIED\
+Description: "direct_two_targets calls the second target"
+Status: SATISFIED\
+Description: "closure_two_targets calls the first target"
+Status: SATISFIED\
+Description: "closure_two_targets calls the second target"
+read_slot.safety_check.\
+Status: FAILURE\
+Description: "Undefined Behavior: Reading from an uninitialized pointer of type `*const u8`"
+dispatch.unsupported_construct.\
+Status: SUCCESS\
+Description: "Kani does not support memory initialization checks across calls through function pointers.
+dispatch.unsupported_construct.\
+Status: FAILURE\
+Description: "Kani does not support memory initialization checks across calls through function pointers.
+Complete - 3 successfully verified harnesses, 5 failures, 8 total.
