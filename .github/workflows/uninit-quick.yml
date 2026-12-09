@@ -1,0 +1,77 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+name: Uninit Quick
+on:
+  push:
+    branches:
+      - uninit-ci/kani-clone-shims-repro-20261210
+
+permissions:
+  contents: read
+
+env:
+  FIXTURES: tests/expected/uninit/clone-shims-repro
+  OUTPUT: build/clone-shims-repro
+
+jobs:
+  clone-shims:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        id: build
+        run: cargo build-dev
+
+      - name: Check expected output with uninit checks
+        run: |
+          mkdir -p "$OUTPUT/with-uninit"
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            --src-base "$FIXTURES" --build-base "$OUTPUT/with-uninit" \
+            --timeout 180 --no-fail-fast 2>&1 | tee "$OUTPUT/compiletest.log"
+
+      - name: Verify the same clone cases without uninit checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p "$OUTPUT/without-uninit"
+          failures=0
+          for harness in tuple_clone closure_clone array_clone; do
+            log="$OUTPUT/without-uninit/$harness"
+            trace=warn
+            if [[ "$harness" == array_clone ]]; then
+              trace=kani_compiler::kani_middle::reachability=trace
+            fi
+            status=0
+            KANI_LOG="$trace" timeout 180 scripts/kani "$FIXTURES/$harness.rs" \
+              --harness "$harness" --exact > "$log.out" 2> "$log.err" || status=$?
+            printf '%s\t%s\n' "$harness" "$status" | tee -a "$OUTPUT/without-uninit/status.tsv"
+            if [[ "$status" != 0 ]] || ! grep -Fxq 'VERIFICATION:- SUCCESSFUL' "$log.out"; then
+              failures=1
+            fi
+          done
+          exit "$failures"
+
+      - name: Upload Kani output
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: clone-shims-repro
+          path: |
+            build/clone-shims-repro/compiletest.log
+            build/clone-shims-repro/with-uninit/**/*.out
+            build/clone-shims-repro/with-uninit/**/*.err
+            build/clone-shims-repro/without-uninit/
+          if-no-files-found: error
