@@ -643,6 +643,16 @@ macro_rules! kani_intrinsics {
             use crate::kani::Arbitrary;
             use core::ptr;
 
+            /// Compare the CBMC object IDs of two thin raw pointers, regardless of offset.
+            pub fn same_object<T, U>(left: *const T, right: *const U) -> bool {
+                super::mem::pointer_object(left) == super::mem::pointer_object(right)
+            }
+
+            /// Generate a thin raw pointer with the candidate's object and an arbitrary offset.
+            pub fn raw_from<T, U>(candidate: *const U) -> *const T {
+                candidate.cast::<T>().wrapping_byte_offset(super::any::<isize>())
+            }
+
             /// Helper trait for code generation for `modifies` contracts.
             ///
             /// We allow the user to provide us with a pointer-like object that we convert as needed.

@@ -93,6 +93,9 @@ impl<'a> ContractConditionsHandler<'a> {
                     #return_expr
                 })
             }
+            ContractConditionsData::ResultFrom(clause) => {
+                clause.assert_postcondition(body_stmts, ContractMode::SimpleCheck)
+            }
             ContractConditionsData::Modifies { attr } => {
                 let wrapper_arg_ident = Ident::new(WRAPPER_ARG, Span::call_site());
                 let wrapper_tuple = body_stmts.iter_mut().find_map(|stmt| {

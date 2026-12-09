@@ -127,15 +127,15 @@ macro_rules! try_as_result_assign_pat {
     };
 }
 
-/// Try to parse this statement as `let result : <...> = <init>;` and return `init`.
+/// Try to parse this statement as `let result_kani_internal : <...> = <init>;` and return `init`.
 ///
-/// This is the shape of statement we create in replace functions to havoc (with `init` being
-/// `kani::any()`) and we need to recognize it for when we edit the replace function and integrate
-/// additional conditions.
-///
-/// It's a thin wrapper around [`try_as_result_assign_pat!`] to create an immutable match.
+/// The replace function uses this statement to generate its return value.
 pub fn try_as_result_assign(stmt: &syn::Stmt) -> Option<&syn::LocalInit> {
     try_as_result_assign_pat!(stmt, as_ref)
+}
+
+pub fn try_as_result_assign_mut(stmt: &mut syn::Stmt) -> Option<&mut syn::LocalInit> {
+    try_as_result_assign_pat!(stmt, as_mut)
 }
 
 /// When a `#[kani::ensures(|result|expr)]` is expanded, this function is called on with `build_ensures(|result|expr)`.

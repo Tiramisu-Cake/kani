@@ -438,6 +438,23 @@ pub fn ensures(attr: TokenStream, item: TokenStream) -> TokenStream {
     attr_impl::ensures(attr, item)
 }
 
+/// Constrain the objects that a function's returned raw pointers can point into.
+///
+/// Write one slot for a raw pointer result, or one slot per field of a flat tuple
+/// of raw pointers. A slot names a parameter, or uses `_` to leave the field
+/// unrestricted. Write the raw pointer types explicitly in the signature. The
+/// pointer types must be thin.
+///
+/// For example, `#[kani::result_from(src, _)]` requires the first result field to
+/// have the same object as the input value of `src`. The clause permits any byte
+/// offset within that object identity, including out-of-bounds offsets. Kani
+/// checks the clause as a postcondition and uses it to generate the result of a
+/// verified stub.
+#[proc_macro_attribute]
+pub fn result_from(attr: TokenStream, item: TokenStream) -> TokenStream {
+    attr_impl::result_from(attr, item)
+}
+
 /// Designates this function as a harness to check a function contract.
 ///
 /// The argument to this macro is the relative path (e.g. `foo` or
@@ -520,6 +537,7 @@ mod sysroot {
     mod contracts;
     mod loop_contracts;
 
+    pub use contracts::expand_result_from as result_from;
     pub use contracts::{
         ensures, modifies, panics_if, panics_only_if, proof_for_contract, requires, stub_verified,
     };
@@ -744,6 +762,7 @@ mod regular {
     no_op!(panics_only_if);
     no_op!(panics_if);
     no_op!(ensures);
+    no_op!(result_from);
     no_op!(modifies);
     no_op!(proof_for_contract);
     no_op!(stub_verified);

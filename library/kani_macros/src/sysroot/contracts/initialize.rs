@@ -11,6 +11,7 @@ use super::{
     ContractConditionsData, ContractConditionsHandler, ContractConditionsType,
     ContractFunctionState,
     helpers::{chunks_by, is_token_stream_2_comma, matches_path},
+    result_from::ResultFrom,
 };
 
 impl<'a> TryFrom<&'a syn::Attribute> for ContractFunctionState {
@@ -72,6 +73,9 @@ impl<'a> ContractConditionsHandler<'a> {
             }
             ContractConditionsType::Modifies => {
                 ContractConditionsData::new_modifies(attr, &mut output)
+            }
+            ContractConditionsType::ResultFrom => {
+                ContractConditionsData::ResultFrom(ResultFrom::parse(attr, &annotated_fn.sig)?)
             }
         };
 

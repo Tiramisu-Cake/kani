@@ -6,13 +6,13 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use std::mem;
-use syn::{Block, Stmt};
+use syn::{Block, Expr, Stmt};
 
 use super::{
     ContractConditionsData, ContractConditionsHandler, ContractMode, INTERNAL_RESULT_IDENT,
     INTERNAL_SELF_IDENT,
     helpers::*,
-    shared::{build_ensures, split_for_remembers, try_as_result_assign},
+    shared::{build_ensures, split_for_remembers, try_as_result_assign, try_as_result_assign_mut},
 };
 
 impl<'a> ContractConditionsHandler<'a> {
@@ -20,6 +20,10 @@ impl<'a> ContractConditionsHandler<'a> {
     fn initial_replace_stmts(&self) -> Vec<syn::Stmt> {
         let return_type = return_type_to_type(&self.annotated_fn.sig.output);
         let result = Ident::new(INTERNAL_RESULT_IDENT, Span::call_site());
+        let generator = match &self.condition_type {
+            ContractConditionsData::ResultFrom(clause) => clause.generator(),
+            _ => syn::parse_quote!(kani::any_modifies()),
+        };
         // Add dummy assignments of the input variables to local variables
         // to avoid may drop checks in const generic functions.
         // https://github.com/model-checking/kani/issues/3667
@@ -27,7 +31,7 @@ impl<'a> ContractConditionsHandler<'a> {
         let redefs_block: Block = syn::parse_quote!({#redefs});
         [
             vec![syn::parse_quote!(
-                let #result : #return_type = kani::any_modifies();
+                let #result : #return_type = #generator;
             )],
             redefs_block.stmts,
         ]
@@ -41,7 +45,7 @@ impl<'a> ContractConditionsHandler<'a> {
     /// kani::assert(.. precondition);
     /// let arg_name = kani::internal::untracked_deref(&arg_value);
     /// // single result havoc
-    /// let result : ResultType = kani::any();
+    /// let result : ResultType = kani::any_modifies(); // or a result_from generator
     ///
     /// // multiple argument havockings
     /// *unsafe { kani::internal::Pointer::assignable(argument) } = kani::any();
@@ -79,12 +83,7 @@ impl<'a> ContractConditionsHandler<'a> {
 
     /// Create the body of a stub for this contract.
     ///
-    /// Wraps the conditions from this attribute around a prior call. If
-    /// `use_nondet_result` is `true` we will use `kani::any()` to create a
-    /// result, otherwise whatever the `body` of our annotated function was.
-    ///
-    /// `use_nondet_result` will only be true if this is the first time we are
-    /// generating a replace function.
+    /// Wraps the conditions from this attribute around the generated result.
     fn expand_replace_body(&self, before: &[Stmt], after: &[Stmt]) -> TokenStream {
         // `self` cannot be re-bound like the arguments in `arg_redefinitions`
         // (it is a keyword), so the replace closure would only borrow an owned
@@ -194,6 +193,16 @@ impl<'a> ContractConditionsHandler<'a> {
                     #result
                 })
             }
+            // The first expansion already used the custom generator in initial_replace_stmts.
+            ContractConditionsData::ResultFrom(_) => {
+                let result = Ident::new(INTERNAL_RESULT_IDENT, Span::call_site());
+                quote!({
+                    #(#before)*
+                    #(#after)*
+                    #recv_move
+                    #result
+                })
+            }
         }
     }
 
@@ -216,11 +225,29 @@ impl<'a> ContractConditionsHandler<'a> {
     }
 
     /// Expand the `replace` body with the new attribute.
-    pub fn expand_replace(&self, closure: &mut Stmt) {
+    pub fn expand_replace(&self, closure: &mut Stmt) -> syn::Result<()> {
         let body = closure_body(closure);
+        if let ContractConditionsData::ResultFrom(clause) = &self.condition_type {
+            let havoc = body
+                .block
+                .stmts
+                .iter_mut()
+                .find(|stmt| is_replace_return_havoc(stmt))
+                .expect("ICE: Could not find result let binding in statement sequence");
+            let init = try_as_result_assign_mut(havoc).unwrap();
+            if matches!(init.expr.as_ref(), Expr::Block(_)) {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    "a function may have at most one `#[kani::result_from]` clause",
+                ));
+            }
+            *init.expr = clause.generator();
+            return Ok(());
+        }
         let (before, after) = self.split_replace(mem::take(&mut body.block.stmts));
         let stream = self.expand_replace_body(&before, &after);
         *body = syn::parse2(stream).unwrap();
+        Ok(())
     }
 }
 
@@ -248,31 +275,21 @@ fn is_replace_receiver_move(stmt: &syn::Stmt) -> bool {
         )
 }
 
-/// Is this statement `let result_kani_internal : <...> = kani::any_modifies();`.
+/// Recognize the generated result binding with default havoc or a `result_from` block.
 fn is_replace_return_havoc(stmt: &syn::Stmt) -> bool {
     let Some(syn::LocalInit { diverge: None, expr: e, .. }) = try_as_result_assign(stmt) else {
         return false;
     };
 
-    matches!(
-        e.as_ref(),
-        syn::Expr::Call(syn::ExprCall {
-            func,
-            args,
-            ..
-        })
-        if args.is_empty()
-        && matches!(
-            func.as_ref(),
-            syn::Expr::Path(syn::ExprPath {
-                qself: None,
-                path,
-                attrs,
-            })
-            if path.segments.len() == 2
-            && path.segments[0].ident == "kani"
-            && path.segments[1].ident == "any_modifies"
-            && attrs.is_empty()
+    matches!(e.as_ref(), Expr::Block(_))
+        || matches!(
+            e.as_ref(),
+            Expr::Call(syn::ExprCall { func, args, .. })
+            if args.is_empty()
+            && matches!(
+                func.as_ref(),
+                Expr::Path(syn::ExprPath { qself: None, path, attrs })
+                if attrs.is_empty() && matches_path(path, &["kani", "any_modifies"])
+            )
         )
-    )
 }

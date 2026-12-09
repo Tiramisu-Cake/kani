@@ -110,14 +110,14 @@ impl<'a> ContractConditionsHandler<'a> {
     ///
     /// Find the closures added by the initial setup, parse them and expand their body according
     /// to the attribute being handled.
-    pub fn handle_expanded(&mut self) {
+    pub fn handle_expanded(&mut self) -> syn::Result<()> {
         let mut annotated_fn = self.annotated_fn.clone();
         let ImplItemFn { block, .. } = &mut annotated_fn;
-        let recursion_closure = expect_closure_in_match(&mut block.stmts, "recursion_check");
-        self.expand_recursion(recursion_closure);
-
         let replace_closure = expect_closure_in_match(&mut block.stmts, "replace");
-        self.expand_replace(replace_closure);
+        self.expand_replace(replace_closure)?;
+
+        let recursion_closure = expect_closure_in_match(&mut block.stmts, "recursion_check");
+        self.expand_recursion(recursion_closure)?;
 
         let check_closure = expect_closure_in_match(&mut block.stmts, "check");
         self.expand_check(check_closure);
@@ -126,6 +126,7 @@ impl<'a> ContractConditionsHandler<'a> {
         self.expand_assert(assert_closure);
 
         self.output.extend(quote!(#annotated_fn));
+        Ok(())
     }
 
     /// Generate the tokens for the recursion closure.
@@ -164,7 +165,7 @@ impl<'a> ContractConditionsHandler<'a> {
     }
 
     /// Expand an existing recursion closure with the new condition.
-    fn expand_recursion(&self, closure: &mut Stmt) {
+    fn expand_recursion(&self, closure: &mut Stmt) -> syn::Result<()> {
         // TODO: Need to enter if / else. Make this traverse body and return list statements :(
         let body = closure_body(closure);
         let stmts = &mut body.block.stmts;
@@ -176,11 +177,12 @@ impl<'a> ContractConditionsHandler<'a> {
             .unwrap();
 
         let replace_closure = expect_closure(&mut if_reentry.then_branch.stmts, "replace");
-        self.expand_replace(replace_closure);
+        self.expand_replace(replace_closure)?;
 
         let else_branch = if_reentry.else_branch.as_mut().unwrap();
         let Expr::Block(else_block) = else_branch.1.as_mut() else { unreachable!() };
         let check_closure = expect_closure(&mut else_block.block.stmts, "check");
         self.expand_check(check_closure);
+        Ok(())
     }
 }

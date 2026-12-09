@@ -115,6 +115,9 @@ impl<'a> ContractConditionsHandler<'a> {
                     #return_expr
                 })
             }
+            ContractConditionsData::ResultFrom(clause) => {
+                clause.assert_postcondition(body_stmts, ContractMode::Assert)
+            }
             ContractConditionsData::Modifies { .. } => {
                 quote!({#(#body_stmts)*})
             }
