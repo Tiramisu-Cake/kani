@@ -1,0 +1,119 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+name: Uninit MaybeUninit capture and repeat
+on:
+  push:
+    branches:
+      - uninit-ci/kani-maybeuninit-transmute-20261210
+
+permissions:
+  contents: read
+
+env:
+  FIXTURES: tests/diagnostics/uninit/maybeuninit-transmute
+  OUTPUT: build/maybeuninit-transmute
+  NO_COLOR: '1'
+
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        id: build
+        run: cargo build-dev
+
+      - name: Record each harness with and without uninit checks
+        run: |
+          test -x scripts/kani
+          test -x target/kani/bin/kani-driver
+          command -v timeout
+          mkdir -p "$OUTPUT"/{with-uninit,without-uninit}
+          {
+            git rev-parse HEAD
+            uname -sm
+            cbmc --version
+            cat rust-toolchain.toml
+          } > "$OUTPUT/environment.txt"
+
+          cases=(
+            capture:local_assume_init
+            capture:move_closure
+            capture:ref_closure
+            capture:move_closure_u64
+            capture:move_closure_assume_init_read
+            capture:closure_argument
+            capture:by_value_call
+            capture:struct_field
+            capture:enum_variant
+            repeat:repeat_read
+            repeat:repeat_clone
+            repeat:repeat_copy
+            repeat:literal_read
+            repeat:literal_clone
+          )
+          printf 'mode\tfile\tharness\texit\tresult\n' > "$OUTPUT/status.tsv"
+          job_failed=0
+          for mode in with-uninit without-uninit; do
+            flags=()
+            if [[ "$mode" == with-uninit ]]; then
+              flags=(-Z uninit-checks)
+            fi
+            for entry in "${cases[@]}"; do
+              file="$FIXTURES/${entry%%:*}.rs"
+              harness="${entry#*:}"
+              test -f "$file"
+              log="$OUTPUT/$mode/$harness"
+              args=("$file" --harness "$harness" --exact --output-format regular "${flags[@]}")
+              printf '%q ' scripts/kani "${args[@]}" > "$log.command"
+              printf '\n' >> "$log.command"
+              status=0
+              timeout --kill-after=10s 180s scripts/kani "${args[@]}" \
+                > "$log.out" 2> "$log.err" || status=$?
+
+              case "$status" in
+                0|1)
+                  result=incomplete
+                  if grep -Fxq 'SUMMARY:' "$log.out"; then
+                    if [[ "$status" == 0 ]] && grep -Fxq 'VERIFICATION:- SUCCESSFUL' "$log.out"; then
+                      result=successful
+                    elif [[ "$status" == 1 ]] && grep -Fxq 'VERIFICATION:- FAILED' "$log.out"; then
+                      result=failed
+                    fi
+                  fi
+                  ;;
+                124|137) result=timed-out ;;
+                125|126|127) result=execution-error ;;
+                *) result=incomplete ;;
+              esac
+              if [[ "$result" == incomplete || "$result" == execution-error ||
+                    ( "$mode" == without-uninit && "$result" != successful ) ]]; then
+                job_failed=1
+              fi
+              printf '%s\t%s\t%s\t%s\t%s\n' "$mode" "$file" "$harness" "$status" "$result" \
+                | tee -a "$OUTPUT/status.tsv"
+            done
+          done
+          exit "$job_failed"
+
+      - name: Upload full Kani output
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: maybeuninit-transmute
+          path: build/maybeuninit-transmute/
+          if-no-files-found: error
