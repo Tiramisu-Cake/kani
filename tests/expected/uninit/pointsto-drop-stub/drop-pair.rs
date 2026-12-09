@@ -10,8 +10,8 @@
 //! only: a destructor that runs at a `Drop` terminator is not visited, so the place it writes is
 //! not checked.
 //!
-//! The `.expected` file records the current result. The correct result for each harness is
-//! stated above it.
+//! The `.expected` file records the observed result. The correct result for each harness is
+//! stated above it; where the two differ, the test reproduces the missed check.
 
 #[inline(never)]
 fn write_padded(target: *mut u128) {
@@ -36,8 +36,9 @@ fn call_padded_late_read() {
     let _read = value; // UB: reads padding
 }
 
-/// Current: SUCCESSFUL, the late read is not checked. Correct: FAILURE, as in
-/// `call_padded_late_read`: the destructor runs and performs the same write.
+/// Current: SUCCESSFUL, the late read is not checked; this reproduces the missed check. Correct:
+/// FAILURE, as in `call_padded_late_read`: the destructor runs and performs the same write, as
+/// `scope_drop_raw_read` shows.
 #[kani::proof]
 fn scope_drop_late_read() {
     let mut value: u128 = 0;

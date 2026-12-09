@@ -6,8 +6,8 @@
 //! `Drop` terminator inside it. `ManuallyDrop::drop` calls `ptr::drop_in_place`, whose drop glue
 //! calls `Drop::drop` through a `Call` terminator.
 //!
-//! The `.expected` file records the current result. The correct result for each harness is
-//! stated above it.
+//! The `.expected` file records the observed result. The correct result for each harness is
+//! stated above it; where the two differ, the test reproduces the missed check.
 
 use std::mem::ManuallyDrop;
 
@@ -26,7 +26,8 @@ impl Drop for PadOnDrop {
     }
 }
 
-/// Current: SUCCESSFUL, the late read is not checked. Correct: FAILURE.
+/// Current: SUCCESSFUL, the late read is not checked; this reproduces the missed check. Correct:
+/// FAILURE, as in `manually_drop_late_read`.
 #[kani::proof]
 fn mem_drop_late_read() {
     let mut value: u128 = 0;

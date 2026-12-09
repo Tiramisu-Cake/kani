@@ -1,8 +1,8 @@
-call_padded_late_read.safety_check.\
+call_padded_late_read.safety_check.1\
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 
-scope_drop_raw_read.safety_check.\
+scope_drop_raw_read.safety_check.3\
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `*mut u128`"
 

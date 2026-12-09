@@ -1,6 +1,28 @@
-direct_padded_read.safety_check.\
+direct_padded_read.safety_check.1\
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 
+stub_removes_padding_read.safety_check.1\
+	 - Status: SUCCESS\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+adds_stub_raw_control.\
+	 - Status: SUCCESS\
+	 - Description: "the executed body is write_padded"
+
+adds_stub_raw_control.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `*mut u128`"
+
+moves_stub_raw_control.\
+	 - Status: SUCCESS\
+	 - Description: "the executed body is pad_second"
+
+moves_stub_raw_control.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `*mut u128`"
+
 Verification failed for - direct_padded_read
-Complete - 3 successfully verified harnesses, 1 failures, 4 total.
+Verification failed for - adds_stub_raw_control
+Verification failed for - moves_stub_raw_control
+Complete - 3 successfully verified harnesses, 3 failures, 6 total.

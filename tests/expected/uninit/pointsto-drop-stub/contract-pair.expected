@@ -1,7 +1,24 @@
-asserted_pad_late_read.safety_check.\
+pad_read_plain.safety_check.5\
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 
+pad_read_contract.safety_check.5\
+	 - Status: SUCCESS\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+read_through.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+asserted_pad_late_read.safety_check.1\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+replaced_pad_late_read.safety_check.1\
+	 - Status: SUCCESS\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
 Verification failed for - plain_inner_read
+Verification failed for - contract_callee_read
 Verification failed for - asserted_pad_late_read
-Complete - 3 successfully verified harnesses, 2 failures, 5 total.
+Complete - 4 successfully verified harnesses, 3 failures, 7 total.

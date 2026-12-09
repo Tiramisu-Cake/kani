@@ -80,23 +80,28 @@ jobs:
           cat "$output/compiletest.txt"
           printf 'pointsto-drop-stub compiletest exit=%s\n' "$status"
 
-          # fixture:harness:current outcome as recorded in `.expected`:correct outcome
+          # fixture:harness:outcome recorded in `.expected`:correct outcome:basis of the record.
+          # `observed` was seen in the first run of this package; `predicted` was not run yet.
           cases=(
-            drop-pair:call_padded_late_read:FAILED:FAILED
-            drop-pair:scope_drop_late_read:SUCCESSFUL:FAILED
-            drop-pair:scope_drop_raw_read:FAILED:FAILED
-            drop-alone:drop_only_late_read:SUCCESSFUL:FAILED
-            drop-routes:mem_drop_late_read:SUCCESSFUL:FAILED
-            drop-routes:manually_drop_late_read:FAILED:FAILED
-            stub-pair:direct_padded_read:FAILED:FAILED
-            stub-pair:stub_adds_padding_read:SUCCESSFUL:FAILED
-            stub-pair:stub_moves_padding_read:SUCCESSFUL:FAILED
-            stub-pair:stub_removes_padding_read:SUCCESSFUL:SUCCESSFUL
-            contract-pair:plain_inner_read:FAILED:FAILED
-            contract-pair:contract_inner_read:SUCCESSFUL:FAILED
-            contract-pair:pad_target_check:SUCCESSFUL:SUCCESSFUL
-            contract-pair:asserted_pad_late_read:FAILED:FAILED
-            contract-pair:replaced_pad_late_read:SUCCESSFUL:FAILED
+            drop-pair:call_padded_late_read:FAILED:FAILED:observed
+            drop-pair:scope_drop_late_read:SUCCESSFUL:FAILED:observed
+            drop-pair:scope_drop_raw_read:FAILED:FAILED:observed
+            drop-alone:drop_only_late_read:SUCCESSFUL:FAILED:observed
+            drop-routes:mem_drop_late_read:SUCCESSFUL:FAILED:observed
+            drop-routes:manually_drop_late_read:FAILED:FAILED:observed
+            stub-pair:direct_padded_read:FAILED:FAILED:observed
+            stub-pair:stub_adds_padding_read:SUCCESSFUL:FAILED:observed
+            stub-pair:stub_moves_padding_read:SUCCESSFUL:FAILED:observed
+            stub-pair:adds_stub_raw_control:FAILED:FAILED:predicted
+            stub-pair:moves_stub_raw_control:FAILED:FAILED:predicted
+            stub-pair:stub_removes_padding_read:SUCCESSFUL:SUCCESSFUL:observed
+            contract-pair:plain_inner_read:FAILED:FAILED:observed
+            contract-pair:contract_inner_read:SUCCESSFUL:FAILED:observed
+            contract-pair:asserted_inner_read:SUCCESSFUL:FAILED:predicted
+            contract-pair:contract_callee_read:FAILED:FAILED:predicted
+            contract-pair:pad_target_check:SUCCESSFUL:SUCCESSFUL:observed
+            contract-pair:asserted_pad_late_read:FAILED:FAILED:observed
+            contract-pair:replaced_pad_late_read:SUCCESSFUL:FAILED:observed
           )
           test_out() {
             printf '%s/uninit/pointsto-drop-stub/%s/%s.%s\n' "$build" "$1" "$1" "$2"
@@ -114,9 +119,10 @@ jobs:
           # Write the full output of each harness, from its `Checking harness` line to the next
           # one, to its own section file. Files rather than pipes: `grep -q` would stop reading
           # early and fail the pipeline with the writer's SIGPIPE under `pipefail`.
-          printf 'fixture\tharness\tresult\trecorded\tcorrect\tfailed_checks\n' > "$output/status.tsv"
+          printf 'fixture\tharness\tresult\trecorded\tmatch\tcorrect\tbasis\tfailed_checks\n' \
+            > "$output/status.tsv"
           for entry in "${cases[@]}"; do
-            IFS=: read -r fixture harness recorded correct <<< "$entry"
+            IFS=: read -r fixture harness recorded correct basis <<< "$entry"
             section="$sections/$fixture.$harness.txt"
             awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
               "$output/$fixture.out" > "$section"
@@ -128,8 +134,9 @@ jobs:
             result=${result% }
             sed -n 's/^Failed Checks: //p' "$section" > "$output/failed.txt"
             failed=$(paste -sd ';' "$output/failed.txt")
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "${result:-NONE}" \
-              "$recorded" "$correct" "$failed" >> "$output/status.tsv"
+            if [[ "$result" == "$recorded" ]]; then match=yes; else match=no; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "${result:-NONE}" \
+              "$recorded" "$match" "$correct" "$basis" "$failed" >> "$output/status.tsv"
           done
           cat "$output/status.tsv"
 
