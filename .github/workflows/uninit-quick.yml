@@ -68,7 +68,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: result_from function-contract and UI suites
+      - name: result_from expected, UI, and Kani suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           KANI_RESULT_FROM_LANE: ${{ github.ref == 'refs/heads/uninit-ci/result-from-base-20261210' && 'base' || 'fix' }}

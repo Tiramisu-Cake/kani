@@ -1,7 +1,7 @@
 # Copyright Kani Contributors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 
-"""Check the result_from expected and parser UI suites for the selected CI lane."""
+"""Check the function-contract regression suites for the selected CI lane."""
 
 import argparse
 import json
@@ -18,6 +18,7 @@ EXPECTED = (
     "function-contract/result_from_unrestricted.rs",
     "function-contract/result_from_order.rs",
     "function-contract/result_from_assert.rs",
+    "function-contract/result_from_recursion.rs",
 )
 RAW_RETURN_TESTS = (
     "function-contract/replace_int_tuple_return.rs",
@@ -25,11 +26,16 @@ RAW_RETURN_TESTS = (
     "function-contract/replace_single_raw_return.rs",
 )
 UI_TEST = "function-contracts/result_from_invalid.rs"
-TEST_LINE = re.compile(r"^test \[(?:expected|ui)\] (\S+) \.\.\. (ok|FAILED|ignored)\b", re.M)
+TEST_LINE = re.compile(r"^test \[(expected|kani)\] (\S+) \.\.\. (ok|FAILED|ignored)\b", re.M)
 COMPILER_101 = re.compile(
     r"kani-compiler.*exited with status exit status: 101\s*$", re.M
 )
-UNKNOWN_MACRO = re.compile(r"could not find `result_from` in `kani`")
+UNKNOWN_MACRO = re.compile(
+    r"^error(?:\[E0433\])?: (?:could not|cannot) find `result_from` in `kani`$", re.M
+)
+UNRESOLVED_RESULT_FROM_IMPORT = re.compile(
+    r"^error\[E0432\]: unresolved import `kani::result_from`$", re.M
+)
 COMPILER_CRASH = re.compile(r"internal compiler error|thread .* panicked|stack overflow", re.I)
 
 
@@ -38,21 +44,45 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def run_compiletest(suite, selector, build_base):
+def run_compiletest(suite, selector, build_base, mode="expected"):
     command = [
         "cargo", "run", "-p", "compiletest", "--quiet", "--", "--suite", suite,
-        "--mode", "expected", selector, "--force-rerun", "--no-fail-fast",
+        "--mode", mode, selector, "--force-rerun", "--no-fail-fast",
         "--color", "never", "--build-base", str(build_base / suite), "--timeout", "2400",
     ]
     print(f"+ {shlex.join(command)}", flush=True)
     run = subprocess.run(command, text=True, errors="replace", stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT)
     print(run.stdout, end="", flush=True)
+    prefix = f"{suite}/"
     results = {
-        path.removeprefix("expected/").removeprefix("ui/"): result
-        for path, result in TEST_LINE.findall(run.stdout)
+        path.removeprefix(prefix): result
+        for test_mode, path, result in TEST_LINE.findall(run.stdout)
+        if test_mode == mode and path.startswith(prefix)
     }
     return run.returncode, run.stdout, results
+
+
+def source_inventory(directory):
+    return {
+        path.relative_to(directory).as_posix()
+        for path in directory.rglob("*.rs")
+        if path.is_file()
+        and path.name[0] not in ".#~"
+        and "auxiliary" not in path.relative_to(directory).parts
+    }
+
+
+def require_inventory(results, expected, label):
+    observed = set(results)
+    require(observed == expected,
+            f"{label} inventory mismatch: missing={sorted(expected - observed)}, "
+            f"unexpected={sorted(observed - expected)}")
+
+
+def regular_test_status(relative_path):
+    # Keep this in sync with compiletest/src/header.rs::make_test_description.
+    return "ignored" if "fixme" in relative_path or "ignore" in relative_path else "ok"
 
 
 def fixture_output_path(build_base, suite, name):
@@ -82,15 +112,21 @@ def expected_suite(lane, build_base):
     returncode, output, results = run_compiletest(
         "expected", "function-contract/", build_base
     )
+    source_dir = Path(__file__).resolve().parents[2] / "tests/expected/function-contract"
+    inventory = {f"function-contract/{name}" for name in source_inventory(source_dir)}
+    require(set(EXPECTED).issubset(inventory),
+            f"expected function-contract inventory is missing required fixtures: "
+            f"{sorted(set(EXPECTED) - inventory)}")
+    require_inventory(results, inventory, "expected function-contract")
     failed = sorted(path for path, result in results.items() if result == "FAILED")
     wanted = sorted(EXPECTED) if lane == "base" else []
     require(returncode == (1 if wanted else 0),
-            f"expected suite exit {returncode}; wanted {1 if wanted else 0}")
+            f"expected suite exit {returncode}; wanted {1 if wanted else 0}; observed FAILED={failed}")
     require(failed == wanted, f"expected FAILED set {failed}; wanted {wanted}")
-    expected_result = "FAILED" if lane == "base" else "ok"
-    for name in EXPECTED:
-        require(results.get(name) == expected_result,
-                f"{name} result {results.get(name)}; wanted {expected_result}")
+    for name in sorted(inventory):
+        expected_result = "FAILED" if name in wanted else regular_test_status(name)
+        require(results[name] == expected_result,
+                f"expected function-contract result for {name}: {results[name]}; wanted {expected_result}")
     for name in RAW_RETURN_TESTS:
         require(results.get(name) == "ok", f"existing raw return regression did not pass: {name}")
     summary = "FAILED" if wanted else "ok"
@@ -103,6 +139,10 @@ def expected_suite(lane, build_base):
         require_verification_failures(build_base, "function-contract/result_from_assert.rs", provenance)
         require_verification_failures(
             build_base, "function-contract/result_from_replace.rs", "Replace must always return p.add(1)"
+        )
+        require_verification_failures(
+            build_base, "function-contract/result_from_recursion.rs",
+            "result_from: result must have the same object as p",
         )
         order_output = fixture_output_path(
             build_base, "expected", "function-contract/result_from_order.rs"
@@ -134,24 +174,64 @@ def expected_suite(lane, build_base):
 
 def ui_suite(lane, build_base):
     returncode, output, results = run_compiletest(
-        "ui", "function-contracts/result_from_", build_base
+        "ui", "function-contracts/", build_base
     )
-    wanted = "FAILED" if lane == "base" else "ok"
-    require(returncode == (1 if lane == "base" else 0), f"UI suite exit {returncode}")
-    require(results == {UI_TEST: wanted}, f"UI result set {results}; wanted only {UI_TEST}: {wanted}")
-    summary = "FAILED" if lane == "base" else "ok"
-    require(re.search(rf"^test result: {summary}\. .*?\b{int(lane == 'base')} failed\b", output, re.M),
-            "missing/inconsistent UI suite summary")
+    source_dir = Path(__file__).resolve().parents[2] / "tests/ui/function-contracts"
+    inventory = {f"function-contracts/{name}" for name in source_inventory(source_dir)}
+    require_inventory(results, inventory, "function-contracts UI")
+    failed = sorted(name for name, result in results.items() if result == "FAILED")
+    wanted_failed = [UI_TEST] if lane == "base" else []
+    require(returncode == (1 if wanted_failed else 0),
+            f"UI suite exit {returncode}; observed FAILED={failed}")
+    require(failed == wanted_failed, f"UI FAILED set {failed}; wanted {wanted_failed}")
+    require(results.get(UI_TEST) == ("FAILED" if lane == "base" else "ok"),
+            f"{UI_TEST} result {results.get(UI_TEST)}; wanted base failure/fix pass")
+    for name in sorted(inventory - {UI_TEST}):
+        require(results[name] == "ok", f"unexpected UI result for {name}: {results[name]}")
+    summary = "FAILED" if wanted_failed else "ok"
+    require(re.search(rf"^test result: {summary}\. .*?\b{len(wanted_failed)} failed\b", output, re.M),
+            f"missing/inconsistent UI summary; observed FAILED={failed}")
     captures = require_compiler_error(build_base, "ui", UI_TEST)
     if lane == "base":
         require(UNKNOWN_MACRO.search(captures), "missing unknown result_from macro diagnostic in UI test")
+        require(UNRESOLVED_RESULT_FROM_IMPORT.search(captures),
+                "missing unresolved kani::result_from import diagnostic in UI test")
     else:
         require(not UNKNOWN_MACRO.search(captures), "fix UI test reported an unknown result_from macro")
+        require(not UNRESOLVED_RESULT_FROM_IMPORT.search(captures),
+                "fix UI test reported an unresolved kani::result_from import")
     return {
         "status": "EXPECTED_BASE_FAILURE" if lane == "base" else "PASS",
         "compiletest_exit": returncode,
         "failed_tests": [UI_TEST] if lane == "base" else [],
         "kani_compiler_exit": 101,
+    }
+
+
+def kani_suite(_lane, build_base):
+    returncode, output, results = run_compiletest(
+        "kani", "FunctionContracts/", build_base, mode="kani"
+    )
+    source_dir = Path(__file__).resolve().parents[2] / "tests/kani/FunctionContracts"
+    inventory = {f"FunctionContracts/{name}" for name in source_inventory(source_dir)}
+    require(any(regular_test_status(name) == "ok" for name in inventory),
+            "FunctionContracts source inventory has no active tests")
+    require_inventory(results, inventory, "FunctionContracts kani")
+    failed = sorted(name for name, result in results.items() if result == "FAILED")
+    require(returncode == 0 and not failed,
+            f"FunctionContracts kani suite exit {returncode}; observed FAILED={failed}")
+    for name in sorted(inventory):
+        wanted = regular_test_status(name)
+        require(results[name] == wanted,
+                f"FunctionContracts kani result for {name}: {results[name]}; wanted {wanted}")
+    require(re.search(r"^test result: ok\. .*?\b0 failed\b", output, re.M),
+            f"missing/inconsistent FunctionContracts kani summary; observed FAILED={failed}")
+    return {
+        "status": "PASS",
+        "compiletest_exit": returncode,
+        "inventory_count": len(inventory),
+        "ignored_tests": sorted(name for name, result in results.items() if result == "ignored"),
+        "failed_tests": failed,
     }
 
 
@@ -163,7 +243,11 @@ def main():
     build_base.mkdir(parents=True, exist_ok=True)
     report = Path(os.environ["GITHUB_STEP_SUMMARY"])
     results = {}
-    for label, check in (("expected function-contract", expected_suite), ("result_from UI", ui_suite)):
+    for label, check in (
+        ("expected function-contract", expected_suite),
+        ("function-contract UI", ui_suite),
+        ("FunctionContracts kani", kani_suite),
+    ):
         try:
             results[label] = check(args.lane, build_base)
         except (OSError, ValueError) as error:
