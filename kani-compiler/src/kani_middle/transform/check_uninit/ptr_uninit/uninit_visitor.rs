@@ -409,7 +409,13 @@ fn has_union_bytes(ty: Ty) -> bool {
 
 /// Whether a by-value argument or result has a known layout with no union bytes.
 fn has_union_free_value_layout(ty: Ty) -> bool {
-    !ty.kind().is_union()
+    // An enum's layout mask can describe only its first variant. Inspect every by-value
+    // variant before relying on that mask to rule out union shadow transfers.
+    let contains_union = contains_ty(
+        ty,
+        |kind| matches!(kind, RigidTy::Adt(def, _) if def.kind() == AdtKind::Union),
+    );
+    !contains_union
         && PointeeInfo::from_ty(ty).is_ok_and(|info| {
             matches!(info.layout(), PointeeLayout::Sized { union_mask, .. } if union_mask.is_empty())
         })
