@@ -1,0 +1,19 @@
+Checking harness check_pair...
+Status: SUCCESS\
+Description: "result_from: result.0 must have the same object as p"
+Checking harness replace_pair...
+Status: SATISFIED\
+Description: "Unrestricted field can point into the selected input"
+Status: SATISFIED\
+Description: "Unrestricted field can point into another object"
+Status: SUCCESS\
+Description: "Constrained mutable field can write into the selected input"
+Checking harness replace_before_begin...
+Status: SATISFIED\
+Description: "Constrained field can point one element before begin"
+Status: SATISFIED\
+Description: "Constrained field can reach the maximum positive encoded offset"
+Checking harness check_before_begin...
+Status: SUCCESS\
+Description: "result_from: result must have the same object as p"
+Complete - 4 successfully verified harnesses, 0 failures, 4 total.
