@@ -1,0 +1,204 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani 3300 B Evidence
+on:
+  push:
+    branches:
+      - uninit-ci/kani3300-b-evidence-base-20261211
+      - uninit-ci/kani3300-b-evidence-fix-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-quick.yml
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        run: |
+          cargo build-dev
+          rustc -vV
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Four expected fixtures
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani3300-b-evidence-base-20261211) lane=base ;;
+            refs/heads/uninit-ci/kani3300-b-evidence-fix-20261211) lane=fix ;;
+            *) unexpected "unknown ref $GITHUB_REF" ;;
+          esac
+          dir=uninit/fn-ptr-single-target
+          fixtures=(const-abi-mismatch inline-shared-span stubbed-caller union-boundary)
+          names=()
+          for fixture in "${fixtures[@]}"; do
+            names+=("[expected] expected/$dir/$fixture.rs")
+          done
+          output="$RUNNER_TEMP/kani3300-b-evidence"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected --exact \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            "${names[@]}" > "$output/compiletest.txt" 2>&1 || status=$?
+          sed -n '/^test /p' "$output/compiletest.txt"
+
+          barrier='Failed Checks: Kani does not support memory initialization checks across calls through function pointers.'
+          declare -A followed=(
+            [const-abi-mismatch]='matching_rust_abi'
+            [inline-shared-span]='shared_span_calls'
+            [stubbed-caller]='original_caller'
+            [union-boundary]='argument_uninitialized argument_initialized return_uninitialized return_initialized'
+          )
+          declare -A refused=(
+            [const-abi-mismatch]='abi_mismatch'
+            [stubbed-caller]='replaced_caller'
+          )
+          for fixture in "${fixtures[@]}"; do
+            name="[expected] expected/$dir/$fixture.rs"
+            outcome=ok
+            if [[ "$lane" == base ]]; then outcome=FAILED; fi
+            grep -Fxq "test $name ... $outcome" "$output/compiletest.txt" ||
+              unexpected "$name did not report $outcome"
+            out="$output/$dir/$fixture/$fixture.out"
+            test -s "$out" || unexpected "missing output for $fixture"
+            for harness in ${followed[$fixture]} ${refused[$fixture]:-}; do
+              awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
+                "$out" > "$output/section.txt"
+              test -s "$output/section.txt" || unexpected "$fixture did not run $harness"
+              if [[ "$lane" == base || " ${refused[$fixture]:-} " == *" $harness "* ]]; then
+                grep -Fq "$barrier" "$output/section.txt" ||
+                  unexpected "$fixture $harness did not report the unsupported-call check"
+              elif grep -Fq "$barrier" "$output/section.txt"; then
+                unexpected "$fixture $harness still reports the unsupported-call check"
+              fi
+            done
+          done
+
+          failures=$(sed -nE 's/^test (.*) \.\.\. FAILED.*$/\1/p' "$output/compiletest.txt" | sort)
+          if [[ "$lane" == base ]]; then
+            [[ "$status" -eq 1 && "$failures" == "$(printf '%s\n' "${names[@]}" | sort)" ]] ||
+              unexpected "wrong base failures (exit $status): $failures"
+            echo 'EXPECTED_BASE_FAILURE: all four fixtures have followed controls blocked by base'
+            exit 1
+          fi
+          [[ "$status" -eq 0 && -z "$failures" ]] ||
+            unexpected "fix compiletest failed (exit $status): $failures"
+
+      - name: Anchor both calls in actual optimized MIR
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          fixture="$GITHUB_WORKSPACE/tests/expected/uninit/fn-ptr-single-target/inline-shared-span.rs"
+          dump="$RUNNER_TEMP/kani3300-b-inline-mir"
+          mkdir -p "$dump"
+          compile_flags=$(sed -n 's|^// compile-flags: ||p' "$fixture")
+          test -n "$compile_flags"
+          status=0
+          RUSTFLAGS="$compile_flags -Zdump-mir=shared_span_calls -Zmir-include-spans=yes -Zdump-mir-dir=$dump" \
+            kani "$fixture" -Z uninit-checks > "$dump/kani.txt" 2>&1 || status=$?
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani3300-b-evidence-base-20261211)
+              test "$status" -eq 1
+              grep -Fq 'Verification failed for - shared_span_calls' "$dump/kani.txt"
+              ;;
+            refs/heads/uninit-ci/kani3300-b-evidence-fix-20261211)
+              test "$status" -eq 0
+              grep -Fq 'Complete - 1 successfully verified harnesses, 0 failures, 1 total.' "$dump/kani.txt"
+              ;;
+            *) exit 2 ;;
+          esac
+
+          sha256sum "$fixture"
+          python3 - "$fixture" "$dump" <<'PY'
+          import hashlib
+          from pathlib import Path
+          import re
+          import sys
+
+          fixture, dump = map(Path, sys.argv[1:])
+          source_line, = (
+              number for number, line in enumerate(fixture.read_text().splitlines(), 1)
+              if line.lstrip().startswith("TARGET(value)")
+          )
+          matching_bodies = []
+          for path in sorted(dump.glob("*.runtime-optimized.after.mir")):
+              source = path.read_text()
+              if re.search(r"^fn shared_span_calls\(\)\s*->\s*\(\)\s*\{", source, re.M):
+                  matching_bodies.append((path, source))
+          if len(matching_bodies) != 1:
+              sys.exit(f"Expected one optimized shared_span_calls body, got {len(matching_bodies)}")
+          path, source = matching_bodies[0]
+          pointer_locals = set(re.findall(
+              r"^\s*let (?:mut )?(_\d+): fn\(u8\) -> u8;", source, re.M
+          ))
+          blocks = re.compile(r"^\s*(bb\d+): \{", re.M)
+          calls = re.compile(
+              r"^\s*_\d+ = (?P<callee>.+?)\(.*\) -> \[return: bb\d+.*?;\s*"
+              r"// .*?\bscope (?P<scope>\d+) at (?P<span>.+?)\s*$",
+              re.M,
+          )
+          spans = re.compile(rf"(?:^|/){re.escape(fixture.name)}:{source_line}:\d+:\s*{source_line}:\d+$")
+          anchors = []
+          for call in calls.finditer(source):
+              span = call["span"]
+              if not spans.search(span):
+                  continue
+              callee = call["callee"]
+              local = re.fullmatch(r"(?:move|copy) (_\d+)", callee)
+              if not (re.fullmatch(r"const (?:\w+::)*TARGET", callee)
+                      or (local and local[1] in pointer_locals)):
+                  sys.exit(f"Expected an indirect call at the wrapper span: {call[0].strip()}")
+              block = list(blocks.finditer(source, 0, call.start()))[-1][1]
+              anchors.append((block, call["scope"], span, call[0].strip()))
+          if (
+              len(anchors) != 2
+              or len({block for block, _, _, _ in anchors}) != 2
+              or len({scope for _, scope, _, _ in anchors}) != 2
+              or len({span for _, _, span, _ in anchors}) != 1
+          ):
+              sys.exit(f"Expected two distinct indirect terminators sharing one span: {anchors}")
+          print(f"{path.name} sha256={hashlib.sha256(path.read_bytes()).hexdigest()}")
+          for block, scope, span, call in anchors:
+              print(f"{block} scope={scope} span={span} {call}")
+          PY
