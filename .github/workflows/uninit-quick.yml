@@ -1,0 +1,297 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Quick
+on:
+  push:
+    branches:
+      - uninit-ci/kani3300-b-base-r2-20261210
+      - uninit-ci/kani3300-b-fix-r2-20261210
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  uninit:
+    if: >-
+      github.ref == 'refs/heads/uninit-ci/kani3300-b-base-r2-20261210' ||
+      github.ref == 'refs/heads/uninit-ci/kani3300-b-fix-r2-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-quick.yml
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Expected uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$RUNNER_TEMP/kani3300-b-expected"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'expected/uninit compiletest exit=%s\n' "$status"
+
+          barrier='Failed Checks: Kani does not support memory initialization checks across calls through function pointers.'
+          recursion='error: Kani does not support memory initialization checks across recursive calls.'
+          # Fixtures whose outcome the fix changes, with the harnesses whose call it follows.
+          declare -A followed=(
+            [fn-ptr-single-target/local-reify]='local_reify_late_read'
+            [fn-ptr-single-target/const-target]='const_late_read assoc_const_late_read'
+            [fn-ptr-single-target/callee-effects]='callee_reads_own returned_alias_late_read'
+            [fn-ptr-single-target/closure-shim]='item_const'
+            [fn-ptr-single-target/repeated-calls]='repeated_calls_uninitialized repeated_calls_initialized'
+            [fn-ptr-single-target/recursive]='recursive_through_fn_ptr'
+            [delayed-ub-unsupported-call/main]='check_fn_ptr_call'
+          )
+          # Harnesses that stop at the barrier on both lanes.
+          declare -A refused=(
+            [fn-ptr-single-target/closure-shim]='closure_const closure_local'
+            [fn-ptr-single-target/refused]='from_field from_branch overwritten_through_reference from_opaque_call track_caller_target'
+            [fn-ptr-single-target/refused-replaced]='stubbed_target target_with_contract'
+            [fn-ptr-single-target/refused-loop-contract]='loop_contract_body'
+          )
+          test_name() { printf '[expected] expected/uninit/%s.rs\n' "$1"; }
+          test_out() { printf '%s/uninit/%s/%s.%s\n' "$output" "$1" "${1##*/}" "$2"; }
+          # Write the output of one harness, from its `Checking harness` line to the next one, to
+          # `section.txt`. A file rather than a pipe: `grep -q` would stop reading early and fail
+          # the pipeline with the writer's SIGPIPE under `pipefail`.
+          section() {
+            awk -v start="Checking harness $2..." '/^Checking harness /{p=($0==start)} p' \
+              "$(test_out "$1" out)" > "$output/section.txt"
+          }
+          for fixture in "${!followed[@]}" "${!refused[@]}"; do
+            grep -qF "test $(test_name "$fixture") ... " "$output/compiletest.txt" ||
+              unexpected "$fixture did not run"
+            test -s "$(test_out "$fixture" out)" || unexpected "missing output of $fixture"
+          done
+          for fixture in "${!refused[@]}"; do
+            for harness in ${refused[$fixture]}; do
+              section "$fixture" "$harness"
+              grep -qF "$barrier" "$output/section.txt" ||
+                unexpected "$fixture $harness lost the function pointer barrier"
+            done
+          done
+          failed=$(sed -nE 's/^test (.*) \.\.\. FAILED.*$/\1/p' "$output/compiletest.txt" | sort)
+
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani3300-b-base-r2-20261210)
+              want=$(for fixture in "${!followed[@]}"; do test_name "$fixture"; done | sort)
+              [[ "$status" -eq 1 && "$failed" == "$want" ]] ||
+                unexpected "base must fail exactly the changed fixtures, failed: $failed"
+              for fixture in "${!followed[@]}"; do
+                for harness in ${followed[$fixture]}; do
+                  section "$fixture" "$harness"
+                  grep -qF "$barrier" "$output/section.txt" ||
+                    unexpected "base $fixture $harness did not stop at the barrier"
+                done
+              done
+              echo "EXPECTED_BASE_FAILURE: ${!followed[*]}"
+              exit "$status"
+              ;;
+            refs/heads/uninit-ci/kani3300-b-fix-r2-20261210)
+              [[ "$status" -eq 0 && -z "$failed" ]] || unexpected "fix expected/uninit failed"
+              for fixture in "${!followed[@]}"; do
+                [[ "$fixture" == */recursive ]] && continue
+                for harness in ${followed[$fixture]}; do
+                  section "$fixture" "$harness"
+                  test -s "$output/section.txt" || unexpected "fix $fixture $harness did not run"
+                  if grep -qF "$barrier" "$output/section.txt"; then
+                    unexpected "fix $fixture $harness still stops at the barrier"
+                  fi
+                done
+              done
+              recursive=fn-ptr-single-target/recursive
+              grep -hF "$recursion" "$(test_out $recursive out)" "$(test_out $recursive err)" ||
+                unexpected "missing recursion diagnostic"
+              grep -hE '(^|/)kani-compiler exited with status exit status: 101$' \
+                "$(test_out $recursive out)" "$(test_out $recursive err)" ||
+                unexpected "missing kani-compiler exit 101 for recursion"
+              ;;
+            *) unexpected "unknown ref $GITHUB_REF" ;;
+          esac
+
+      - name: Kani Uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$RUNNER_TEMP/kani3300-b-kani"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite kani --mode kani Uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'kani/Uninit compiletest exit=%s\n' "$status"
+
+          test_name='[kani] kani/Uninit/fn_ptr_single_target.rs'
+          out="$output/Uninit/fn_ptr_single_target/fn_ptr_single_target.out"
+          harnesses=(
+            local_reify_initialized
+            const_initialized
+            assoc_const_initialized
+            callee_reads_own_initialized
+            returned_alias_initialized
+            plain_call
+            two_arguments
+            constructor_target
+          )
+          barrier='Failed Checks: Kani does not support memory initialization checks across calls through function pointers.'
+          # Write the output of one harness to `section.txt` (see the expected uninit tests step).
+          section() {
+            awk -v start="Checking harness $1..." '/^Checking harness /{p=($0==start)} p' "$out" \
+              > "$output/section.txt"
+          }
+          test -s "$out" || unexpected "missing output of $test_name"
+          failed=$(sed -nE 's/^test (.*) \.\.\. FAILED.*$/\1/p' "$output/compiletest.txt")
+
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani3300-b-base-r2-20261210)
+              [[ "$status" -eq 1 && "$failed" == "$test_name" ]] ||
+                unexpected "base must fail only $test_name, failed: $failed"
+              for harness in "${harnesses[@]}"; do
+                section "$harness"
+                grep -qF "$barrier" "$output/section.txt" ||
+                  unexpected "base harness $harness did not stop at the barrier"
+                grep -qF "Verification failed for - $harness" "$out" ||
+                  unexpected "base harness $harness did not fail"
+              done
+              echo "EXPECTED_BASE_FAILURE: $test_name"
+              exit "$status"
+              ;;
+            refs/heads/uninit-ci/kani3300-b-fix-r2-20261210)
+              [[ "$status" -eq 0 && -z "$failed" ]] || unexpected "fix kani/Uninit failed"
+              grep -Fx "test $test_name ... ok" "$output/compiletest.txt" ||
+                unexpected "fix must run and pass $test_name"
+              grep -qF 'Complete - 8 successfully verified harnesses, 0 failures, 8 total.' "$out" ||
+                unexpected "fix did not verify all harnesses"
+              for harness in "${harnesses[@]}"; do
+                section "$harness"
+                test -s "$output/section.txt" || unexpected "fix harness $harness did not run"
+              done
+              if grep -qF "$barrier" "$out"; then
+                unexpected "fix still stops at the function pointer barrier"
+              fi
+              ;;
+            *) unexpected "unknown ref $GITHUB_REF" ;;
+          esac
+
+      - name: Other suites with uninit checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$RUNNER_TEMP/kani3300-b-other"
+          mkdir -p "$output"
+          # The suite, mode and filter of each other test that runs with `-Z uninit-checks`.
+          tests=(
+            'script-based-pre exec delayed-shared-body'
+            'script-based-pre exec mem-init-reinstrumentation'
+            'kani kani Quantifiers/helper_safety_checks.rs'
+            'kani kani Quantifiers/pure_exists_extra_ub.rs'
+            'expected expected quantifier-capture/uninit.rs'
+            'expected expected arbitrary/ptrs/pointer_inbounds.rs'
+          )
+          for test in "${tests[@]}"; do
+            read -r suite mode filter <<< "$test"
+            status=0
+            cargo run -p compiletest --quiet -- --suite "$suite" --mode "$mode" "$filter" \
+              --color never --force-rerun --no-fail-fast --timeout 2400 \
+              > "$output/compiletest.txt" 2>&1 < /dev/null || status=$?
+            cat "$output/compiletest.txt"
+            printf '%s %s compiletest exit=%s\n' "$suite" "$filter" "$status"
+            grep -qE '^test .*\.\.\. ok$' "$output/compiletest.txt" ||
+              unexpected "no test of $suite $filter passed"
+            [[ "$status" -eq 0 ]] || unexpected "$suite $filter failed"
+          done
+
+      - name: Explicit tail call and quantifier safety UI tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          for dir in explicit-tail-calls quantifier-safety-checks; do
+            cargo run -p compiletest --quiet -- --suite ui --mode expected "$dir" \
+              --force-rerun --no-fail-fast --timeout 2400
+          done
+
+      - name: Kani unreachable tail call test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run -p compiletest --quiet -- --suite kani --mode kani TailCall/ \
+            --force-rerun --no-fail-fast --timeout 2400
+
+      - name: Check recursion diagnostic exit codes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani3300-b-recursive"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            --exact '[expected] expected/uninit/recursive-delayed/recursive-delayed.rs' \
+            --require-success --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'recursive-delayed compiletest exit=%s\n' "$status"
+          test "$status" -eq 1
+          grep -F 'test failed: Kani exited unsuccessfully' "$output/compiletest.txt"
+          diagnostic="$output/uninit/recursive-delayed/recursive-delayed/recursive-delayed"
+          grep -hF 'error: Kani does not support memory initialization checks across recursive calls.' \
+            "$diagnostic.out" "$diagnostic.err"
+          grep -hE '(^|/)kani-compiler exited with status exit status: 101$' \
+            "$diagnostic.out" "$diagnostic.err"
