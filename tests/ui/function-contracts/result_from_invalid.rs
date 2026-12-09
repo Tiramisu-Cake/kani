@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 // kani-flags: -Zfunction-contracts
 
+extern crate core;
+extern crate kani;
+
 use kani::result_from as origin;
 
 #[kani::result_from(*p)]

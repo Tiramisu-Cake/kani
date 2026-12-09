@@ -1,9 +1,17 @@
 // Copyright Kani Contributors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
-// kani-flags: -Zfunction-contracts -Zstubbing -Zunstable-options --no-assert-contracts --cbmc-args --object-bits 12
+// kani-flags: -Zfunction-contracts -Zstubbing -Zmem-predicates -Zunstable-options --no-assert-contracts --cbmc-args --object-bits 12
 
+#[kani::requires(kani::mem::can_write(p.wrapping_add(1)))]
 #[kani::result_from(p, _)]
-#[kani::ensures(|r| r.0 == p.wrapping_add(1) && (r.1 == p.cast_const() || r.1 == other))]
+#[kani::ensures(|r| {
+    let next = p.wrapping_add(1);
+    // CBMC pointer equality compares encoded offsets. Also constrain the bounds
+    // used by the memory model when it expands a symbolic byte displacement.
+    r.0 == next
+        && kani::mem::same_allocation(next, r.0)
+        && (r.1 == p.cast_const() || r.1 == other)
+})]
 fn pair(p: *mut u32, other: *const u32) -> (*mut u32, *const u32) {
     (p.wrapping_add(1), other)
 }
