@@ -147,7 +147,7 @@ impl<'tcx> CheckUninitVisitor<'tcx> {
                 return None;
             };
             // The callee's parameters after the ordinary arguments are the tuple's fields.
-            let body = callee.body()?;
+            let body = crate::kani_middle::checked_body(self.tcx, *callee)?;
             let params: Vec<Ty> = body.arg_locals().iter().map(|local| local.ty).collect();
             let rest = params.get(args.len() - 1..)?;
             (body.spread_arg().is_none() && rest == fields.as_slice())
