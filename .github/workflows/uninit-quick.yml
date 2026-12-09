@@ -1,0 +1,163 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Quick
+on:
+  push:
+    branches:
+      - uninit-ci/kani5172-followup-r2-base-20261209
+      - uninit-ci/kani5172-followup-r2-fix-20261209
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  uninit:
+    if: >-
+      github.ref == 'refs/heads/uninit-ci/kani5172-followup-r2-base-20261209' ||
+      github.ref == 'refs/heads/uninit-ci/kani5172-followup-r2-fix-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-quick.yml
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Expected uninit tests
+        id: expected
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
+            --force-rerun --no-fail-fast --timeout 2400 || status=$?
+          printf 'expected/uninit compiletest exit=%s\n' "$status"
+          exit "$status"
+
+      - name: Kani Uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run -p compiletest --quiet -- --suite kani --mode kani Uninit/ \
+            --force-rerun --no-fail-fast --timeout 2400
+
+      - name: Explicit tail call UI tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$RUNNER_TEMP/kani5172-tail-calls"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite ui --mode expected explicit-tail-calls \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'explicit-tail-calls UI compiletest exit=%s\n' "$status"
+
+          fixture=explicit-tail-calls/uninit-union-tuple
+          test_name="[expected] ui/$fixture.rs"
+          diagnostic="$output/$fixture/uninit-union-tuple"
+          expected="tests/ui/$fixture.expected"
+          ice='Kani unexpectedly panicked|internal compiler error:|panicked at'
+          grep -hE '(^|/)kani-compiler exited with status exit status: 101$' \
+            "$diagnostic.out" "$diagnostic.err" || unexpected "missing kani-compiler exit 101"
+
+          case "$GITHUB_REF" in
+            refs/heads/uninit-ci/kani5172-followup-r2-base-20261209)
+              failed=$(sed -nE 's/^test (.*) \.\.\. FAILED.*$/\1/p' "$output/compiletest.txt")
+              [[ "$status" -eq 1 && "$failed" == "$test_name" ]] ||
+                unexpected "base must fail only $test_name"
+              grep -hiE "$ice" "$diagnostic.out" "$diagnostic.err" ||
+                unexpected "missing compiler panic"
+              grep -hF 'not implemented' "$diagnostic.out" "$diagnostic.err" ||
+                unexpected "missing unimplemented conversion"
+              if grep -qFf "$expected" "$diagnostic.out" "$diagnostic.err"; then
+                unexpected "base emitted the expected Kani diagnostic"
+              fi
+              echo "EXPECTED_BASE_FAILURE: $test_name"
+              exit "$status"
+              ;;
+            refs/heads/uninit-ci/kani5172-followup-r2-fix-20261209)
+              [[ "$status" -eq 0 ]] || unexpected "fix UI suite failed"
+              grep -Fx "test $test_name ... ok" "$output/compiletest.txt" ||
+                unexpected "fix must run and pass $test_name"
+              grep -hFf "$expected" "$diagnostic.out" "$diagnostic.err" ||
+                unexpected "missing explicit tail call diagnostic"
+              if grep -qiE "$ice" "$diagnostic.out" "$diagnostic.err"; then
+                unexpected "fix panicked"
+              fi
+              ;;
+            *) unexpected "unknown ref $GITHUB_REF" ;;
+          esac
+
+      - name: Kani unreachable tail call test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run -p compiletest --quiet -- --suite kani --mode kani TailCall/ \
+            --force-rerun --no-fail-fast --timeout 2400
+
+      - name: Check recursion diagnostic exit codes
+        if: ${{ !cancelled() && steps.expected.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani5172-recursive"
+          mkdir -p "$output"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            --exact '[expected] expected/uninit/recursive-delayed/recursive-delayed.rs' \
+            --require-success --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'recursive-delayed compiletest exit=%s\n' "$status"
+          test "$status" -eq 1
+          grep -F 'test failed: Kani exited unsuccessfully' "$output/compiletest.txt"
+          diagnostic="$output/uninit/recursive-delayed/recursive-delayed/recursive-delayed"
+          grep -hF 'error: Kani does not support memory initialization checks across recursive calls.' \
+            "$diagnostic.out" "$diagnostic.err"
+          grep -hE '(^|/)kani-compiler exited with status exit status: 101$' \
+            "$diagnostic.out" "$diagnostic.err"
