@@ -19,9 +19,14 @@ fn unknown_parameter(p: *const u8) -> *const u8 {
     p
 }
 
+#[kani::result_from(reference)]
+fn reference_parameter(reference: &u8) -> *const u8 {
+    reference
+}
+
 #[kani::result_from(p)]
-fn reference_parameter(p: &u8) -> *const u8 {
-    p
+fn reference_binding(ref p: *const u8) -> *const u8 {
+    *p
 }
 
 #[kani::result_from(p)]

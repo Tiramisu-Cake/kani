@@ -1,0 +1,13 @@
+Checking harness check_recursive_replace...
+Status: SUCCESS\
+Description: "Recursive Replace excludes a different object"
+Status: SATISFIED\
+Description: "Recursive Replace can return the input pointer"
+Status: SATISFIED\
+Description: "Recursive Replace can return a before-begin pointer"
+Checking harness check_recursive_postcondition...
+Status: FAILURE\
+Description: "result_from: result must have the same object as p"
+Failed Checks: result_from: result must have the same object as p
+Verification failed for - check_recursive_postcondition
+Complete - 1 successfully verified harnesses, 1 failures, 2 total.

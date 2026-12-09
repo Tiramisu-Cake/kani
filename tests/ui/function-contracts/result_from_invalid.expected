@@ -1,6 +1,7 @@
 error: expected a parameter name or `_` in `result_from`
 error: `result_from` expects 2 slots for this return type
 error: `result_from` candidate `missing` must name a raw pointer parameter
+error: `result_from` candidate `reference` must name a raw pointer parameter
 error: `result_from` candidate `p` must name a raw pointer parameter
 error: `result_from` requires a raw pointer or a tuple of raw pointers as the return type
 error: a function may have at most one `#[kani::result_from]` clause
