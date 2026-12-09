@@ -30,6 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Source identity
+        id: source
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
@@ -37,6 +38,7 @@ jobs:
           git log -1 --format='commit=%H%ntree=%T%nparent=%P'
           sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-quick.yml .github/scripts/kani-result-from-ci.py
           printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+          printf 'artifact_ref=%s\n' "${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Kani dependencies
         id: setup
@@ -78,7 +80,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: kani-result-from-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: kani-result-from-${{ steps.source.outputs.artifact_ref }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/kani-result-from-*.json
           if-no-files-found: ignore
           retention-days: 7

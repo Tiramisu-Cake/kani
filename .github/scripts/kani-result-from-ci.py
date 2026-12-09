@@ -36,6 +36,11 @@ UNKNOWN_MACRO = re.compile(
 UNRESOLVED_RESULT_FROM_IMPORT = re.compile(
     r"^error\[E0432\]: unresolved import `kani::result_from`$", re.M
 )
+UNRESOLVED_UI_CRATE = re.compile(
+    r"^error\[E0432\]: unresolved import `kani`$"
+    r"|^error\[E0433\]: (?:could not|cannot) find `core` in the crate root$",
+    re.M,
+)
 COMPILER_CRASH = re.compile(r"internal compiler error|thread .* panicked|stack overflow", re.I)
 
 
@@ -192,6 +197,8 @@ def ui_suite(lane, build_base):
     require(re.search(rf"^test result: {summary}\. .*?\b{len(wanted_failed)} failed\b", output, re.M),
             f"missing/inconsistent UI summary; observed FAILED={failed}")
     captures = require_compiler_error(build_base, "ui", UI_TEST)
+    require(not UNRESOLVED_UI_CRATE.search(captures),
+            "UI test failed to resolve kani or core in its Rust 2015 crate root")
     if lane == "base":
         require(UNKNOWN_MACRO.search(captures), "missing unknown result_from macro diagnostic in UI test")
         require(UNRESOLVED_RESULT_FROM_IMPORT.search(captures),
