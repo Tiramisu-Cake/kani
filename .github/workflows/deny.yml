@@ -14,6 +14,8 @@ on:
     # Run on changes to branches but not tags.
     branches:
       - '**'
+      - '!uninit-ci/kani-union-closure-enum-base-20261211'
+      - '!uninit-ci/kani-union-closure-enum-fix-20261211'
 
 jobs:
   audit:
