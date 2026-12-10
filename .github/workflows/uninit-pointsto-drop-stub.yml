@@ -36,7 +36,8 @@ jobs:
           git log -1 --format='commit=%H%ntree=%T%nparent=%P'
           sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
             .github/workflows/uninit-pointsto-drop-stub.yml \
-            tests/expected/uninit/pointsto-drop-stub/*
+            tests/expected/uninit/pointsto-drop-stub/* \
+            tests/expected/uninit/pointsto-issue-mre/*
           printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
 
       - name: Setup Kani dependencies
@@ -121,6 +122,83 @@ jobs:
           # Write the full output of each harness, from its `Checking harness` line to the next
           # one, to its own section file. Files rather than pipes: `grep -q` would stop reading
           # early and fail the pipeline with the writer's SIGPIPE under `pipefail`.
+          printf 'fixture\tharness\tresult\trecorded\tmatch\tcorrect\tbasis\tfailed_checks\n' \
+            > "$output/status.tsv"
+          for entry in "${cases[@]}"; do
+            IFS=: read -r fixture harness recorded correct basis <<< "$entry"
+            section="$sections/$fixture.$harness.txt"
+            awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
+              "$output/$fixture.out" > "$section"
+            printf '::group::%s %s\n' "$fixture" "$harness"
+            cat "$section"
+            printf '::endgroup::\n'
+            sed -nE 's/^VERIFICATION:- (SUCCESSFUL|FAILED)$/\1/p' "$section" > "$output/result.txt"
+            result=$(tr '\n' ' ' < "$output/result.txt")
+            result=${result% }
+            sed -n 's/^Failed Checks: //p' "$section" > "$output/failed.txt"
+            failed=$(paste -sd ';' "$output/failed.txt")
+            if [[ "$result" == "$recorded" ]]; then match=yes; else match=no; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "${result:-NONE}" \
+              "$recorded" "$match" "$correct" "$basis" "$failed" >> "$output/status.tsv"
+          done
+          cat "$output/status.tsv"
+
+          missing=$(awk -F'\t' 'NR > 1 && $3 != "SUCCESSFUL" && $3 != "FAILED" {print $1 "." $2}' \
+            "$output/status.tsv")
+          [[ -z "$missing" ]] || unexpected "harnesses without a single verification result: $missing"
+          exit "$status"
+
+      # The three examples of the issue draft, byte for byte after the license and flags header,
+      # with the flags of the commands in the draft. Same layout as the step above, in its own
+      # directory with its own `status.tsv`.
+      - name: Points-to issue examples
+        id: issue-mre
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$GITHUB_WORKSPACE/build/pointsto-drop-stub/issue-mre"
+          sections="$output/sections"
+          build="$RUNNER_TEMP/pointsto-issue-mre-build"
+          mkdir -p "$sections" "$build"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            uninit/pointsto-issue-mre/ \
+            --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'pointsto-issue-mre compiletest exit=%s\n' "$status"
+
+          # fixture:harness:outcome recorded in `.expected`:correct outcome:basis of the record.
+          # `predicted`: not run yet. The same harnesses ran inside the pointsto-drop-stub
+          # fixtures, but these files differ from them.
+          cases=(
+            drop:call_padded_late_read:FAILED:FAILED:predicted
+            drop:scope_drop_late_read:SUCCESSFUL:FAILED:predicted
+            drop:scope_drop_raw_read:FAILED:FAILED:predicted
+            stub:direct_padded_read:FAILED:FAILED:predicted
+            stub:stub_adds_padding_read:SUCCESSFUL:FAILED:predicted
+            stub:adds_stub_raw_control:FAILED:FAILED:predicted
+            contract:plain_inner_read:FAILED:FAILED:predicted
+            contract:contract_inner_read:SUCCESSFUL:FAILED:predicted
+            contract:asserted_inner_read:SUCCESSFUL:FAILED:predicted
+          )
+          test_out() {
+            printf '%s/uninit/pointsto-issue-mre/%s/%s.%s\n' "$build" "$1" "$1" "$2"
+          }
+          for fixture in drop stub contract; do
+            grep -qF "test [expected] expected/uninit/pointsto-issue-mre/$fixture.rs ... " \
+              "$output/compiletest.txt" || unexpected "$fixture did not run"
+            test -s "$(test_out "$fixture" out)" || unexpected "missing output of $fixture"
+            cp "$(test_out "$fixture" out)" "$output/$fixture.out"
+            if [[ -f "$(test_out "$fixture" err)" ]]; then
+              cp "$(test_out "$fixture" err)" "$output/$fixture.err"
+            fi
+          done
+
+          # One section file per harness, written to files rather than through pipes, as above.
           printf 'fixture\tharness\tresult\trecorded\tmatch\tcorrect\tbasis\tfailed_checks\n' \
             > "$output/status.tsv"
           for entry in "${cases[@]}"; do

@@ -1,0 +1,10 @@
+pad_read_plain.safety_check.5\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+pad_read_contract.safety_check.5\
+	 - Status: SUCCESS\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+Verification failed for - plain_inner_read
+Complete - 2 successfully verified harnesses, 1 failures, 3 total.
