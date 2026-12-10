@@ -18,7 +18,7 @@ unsafe fn exchange(v: *mut u8, a: usize, b: usize) {
 }
 
 #[kani::proof_for_contract(exchange)]
-#[kani::unwind(4)]
+#[kani::unwind(25)]
 fn item_frame_ordered() {
     let mut v: [u8; 3] = kani::any();
     let pre = v;

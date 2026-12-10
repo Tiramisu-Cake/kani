@@ -3,10 +3,11 @@
 #
 # Reads of model copies inside function contracts under `-Z uninit-checks`, with two builds of
 # Kani in one job: the diagnostic build at the head of this branch (f40cf2a322 plus this package)
-# and upstream main 2ab619d529 from a second checkout. The fixtures without a function pointer
-# carry one prediction for both builds. The fixtures with a function pointer carry the prediction
-# of the diagnostic build in `.expected` and that of main, the unsupported construct barrier, in
-# `.expected-main`, which replaces `.expected` in the main checkout.
+# and upstream main 2ab619d529 from a second checkout moved to `$RUNNER_TEMP`. The fixtures
+# without a function pointer carry one prediction for both builds. The fixtures with a function
+# pointer carry the prediction of the diagnostic build in `.expected` and that of main, the
+# unsupported construct barrier, in `.expected-main`, which replaces `.expected` in the main
+# checkout. `scripts/ci/uninit-contract-model-tests.sh` holds the full predicted property sets.
 name: Uninit contract model reads
 on:
   push:
@@ -59,8 +60,9 @@ jobs:
             tests/expected/uninit/contract-model/auxiliary/*
           printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
           mkdir -p build/contract-model
-          printf 'fixture\tharness\tkani\tresult\trecorded\tmatch\tbasis\tchecks\n' \
-            > build/contract-model/status.tsv
+          printf '%s\t' fixture harness kani result recorded match basis checks expected_checks \
+            checks_match > build/contract-model/status.tsv
+          printf 'other_failures\n' >> build/contract-model/status.tsv
 
       - name: Setup Kani dependencies
         id: setup
@@ -84,8 +86,10 @@ jobs:
           sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
 
       # One step per build, run from the root of that build's checkout. The `.expected` files hold
-      # the prediction; `status.tsv` records the observed verdict next to it, and `checks` lists
-      # the status of every `lt`, `eq` and unsupported construct property of the harness.
+      # the prediction; `status.tsv` records the observed verdict next to it, `checks` the status
+      # of every `lt`, `eq` and memory initialization barrier property of the harness against
+      # `expected_checks`, and `other_failures` any other failed property. A departure fails the
+      # step after all rows are written.
       - name: Contract model tests (diagnostic)
         id: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -93,7 +97,8 @@ jobs:
 
       # The counterexample traces of three diagnostic fixtures, to locate the failing reads. With
       # `--output-format=old` Kani prints the output of CBMC as is and reports a placeholder verdict
-      # (a timeout counts as success), so the verdict below is read from the CBMC output.
+      # (a timeout counts as success), so the verdict below is read from the CBMC output. All
+      # three are predicted to fail; a missing CBMC verdict or another verdict fails the step.
       - name: Contract model traces (diagnostic)
         id: traces
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -120,6 +125,12 @@ jobs:
             rm -f "$output/verdict.txt"
           done
           cat "$output/trace-status.tsv"
+          departed=$(awk -F'\t' 'NR > 1 && $5 != "FAILED" {print $1 "." $2 "=" $5}' \
+            "$output/trace-status.tsv")
+          if [[ -n "$departed" ]]; then
+            echo "UNEXPECTED: CBMC verdict other than FAILED: $departed" >&2
+            exit 2
+          fi
 
       # The two builds do not fit the runner's disk together; the diagnostic results are stored.
       - name: Free the diagnostic build
@@ -129,21 +140,27 @@ jobs:
           rm -rf target "$RUNNER_TEMP/contract-model-build-diag" "$RUNNER_TEMP/traces"
           df -h "$GITHUB_WORKSPACE"
 
+      # `actions/checkout` only writes below the workspace; the checkout is then moved to
+      # `$RUNNER_TEMP`, so that no file of the diagnostic tree, such as its `.cargo/config.toml`,
+      # is an ancestor configuration of the main build.
       - name: Checkout Kani main
         id: main-checkout
         if: ${{ !cancelled() }}
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ env.MAIN_SHA }}
-          path: kani-main
+          path: kani-main-src
           persist-credentials: false
 
       - name: Copy the fixtures into main
         id: main-fixtures
         if: ${{ !cancelled() && steps.main-checkout.outcome == 'success' }}
         run: |
-          test "$(git -C kani-main rev-parse HEAD)" = "$MAIN_SHA"
-          target=kani-main/tests/expected/uninit/contract-model
+          test ! -e "$RUNNER_TEMP/kani-main"
+          mv kani-main-src "$RUNNER_TEMP/kani-main"
+          test "$(git -C "$RUNNER_TEMP/kani-main" rev-parse HEAD)" = "$MAIN_SHA"
+          test -z "$(git -C "$RUNNER_TEMP/kani-main" status --porcelain)"
+          target=$RUNNER_TEMP/kani-main/tests/expected/uninit/contract-model
           test ! -e "$target"
           cp -r tests/expected/uninit/contract-model "$target"
           for main_expected in "$target"/*.expected-main; do
@@ -161,17 +178,17 @@ jobs:
         uses: ./.github/actions/setup
         with:
           os: ubuntu-24.04
-          kani_dir: kani-main
+          kani_dir: ${{ runner.temp }}/kani-main
 
       - name: Build Kani (main)
         id: main-build
         if: ${{ !cancelled() && steps.main-setup.outcome == 'success' }}
-        working-directory: kani-main
+        working-directory: ${{ runner.temp }}/kani-main
         run: cargo build-dev
 
       - name: Built tools identity (main)
         if: ${{ !cancelled() && steps.main-build.outcome == 'success' }}
-        working-directory: kani-main
+        working-directory: ${{ runner.temp }}/kani-main
         run: |
           export PATH="$PWD/scripts:$PATH"
           rustc -vV

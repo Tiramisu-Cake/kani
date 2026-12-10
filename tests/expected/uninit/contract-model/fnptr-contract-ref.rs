@@ -18,6 +18,7 @@ unsafe fn exchange(v: *mut u8, a: usize, b: usize, cmp: fn(&u8, &u8) -> bool) {
 }
 
 #[kani::proof_for_contract(exchange)]
+#[kani::unwind(25)]
 fn fnptr_contract_ref() {
     let mut v: [u8; 3] = kani::any();
     let (a, b) = positions();
