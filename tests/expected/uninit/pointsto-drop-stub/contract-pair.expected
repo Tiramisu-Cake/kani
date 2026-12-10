@@ -6,7 +6,7 @@ pad_read_contract.safety_check.5\
 	 - Status: SUCCESS\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 
-read_through.safety_check.\
+read_through.safety_check.1\
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 
