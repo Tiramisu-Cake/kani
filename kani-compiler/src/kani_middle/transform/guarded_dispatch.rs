@@ -492,8 +492,24 @@ impl AnalysisScope<'_, '_> {
                 continue;
             }
             match &block.terminator.kind {
-                TerminatorKind::Drop { .. } | TerminatorKind::InlineAsm { .. } => {
-                    return Err(format!("opaque terminator in {}", instance.name()));
+                TerminatorKind::Drop { place, unwind, .. } => {
+                    let ty = place.ty(body.locals()).map_err(|_| "invalid drop place")?;
+                    if !skipped_drop(place, ty, unwind) {
+                        return Err(format!(
+                            "opaque terminator in {}: drop of {ty:?}",
+                            instance.name()
+                        ));
+                    }
+                    debug!(
+                        root = %self.analysis.root.name(), ?ty,
+                        "empty drop glue in {}", instance.name()
+                    );
+                }
+                TerminatorKind::InlineAsm { .. } => {
+                    return Err(format!(
+                        "opaque terminator in {}: inline assembly",
+                        instance.name()
+                    ));
                 }
                 TerminatorKind::Call { func, args, unwind, .. } => {
                     if matches!(unwind, UnwindAction::Cleanup(_)) {
@@ -714,6 +730,20 @@ fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminato
                 || fn_marker(callee.def).is_some_and(|marker| marker == "PanicStub")
         }
     }
+}
+
+/// Whether goto codegen skips this drop and no check instruments it: the empty drop glue of a
+/// whole local that holds a pointer-free scalar, without a cleanup edge. Codegen lowers an
+/// empty drop glue to a skip and a jump to the target (`codegen_drop`). The memory
+/// initialization checks instrument drops of ADTs, trait objects and raw pointers only, and the
+/// validity checks only drops through a raw pointer.
+fn skipped_drop(place: &Place, ty: Ty, unwind: &UnwindAction) -> bool {
+    let glue = Instance::resolve_drop_in_place(ty);
+    place.projection.is_empty()
+        && !matches!(unwind, UnwindAction::Cleanup(_))
+        && pointer_free_scalar(ty)
+        && glue.kind == InstanceKind::Shim
+        && glue.is_empty_shim()
 }
 
 fn pointer_free_scalar(ty: Ty) -> bool {
