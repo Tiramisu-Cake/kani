@@ -16,7 +16,7 @@ use crate::kani_middle::{
         reified_target, resolve_callee,
     },
 };
-use rustc_middle::ty::{InstanceKind as InternalInstanceKind, List, TyCtxt, TypingEnv};
+use rustc_middle::ty::{List, TyCtxt, TypingEnv};
 use rustc_public::{
     mir::{
         BasicBlock, BasicBlockIdx, BinOp, Body, CastKind, ConstOperand, Local, MirVisitor,
@@ -27,7 +27,7 @@ use rustc_public::{
         visit::Location,
     },
     rustc_internal,
-    ty::{Allocation, ConstantKind, MirConst, RigidTy, Ty, TyKind},
+    ty::{Allocation, ConstantKind, GenericArgKind, MirConst, RigidTy, Ty, TyKind},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -171,8 +171,15 @@ pub(super) fn plan(
 }
 
 fn is_call_mut_shim(tcx: TyCtxt, instance: Instance) -> bool {
+    // Stable MIR groups generated shims together. Check the FnMut trait and its Self
+    // argument here, then check the actual receiver and call shape in find_site.
+    if instance.kind != InstanceKind::Shim {
+        return false;
+    }
+    let TyKind::RigidTy(RigidTy::FnDef(_, args)) = instance.ty().kind() else { return false };
+    let Some(GenericArgKind::Type(self_ty)) = args.0.first() else { return false };
     let internal = rustc_internal::internal(tcx, instance);
-    matches!(internal.def, InternalInstanceKind::FnPtrShim(..))
+    self_ty.kind().is_fn_ptr()
         && tcx
             .lang_items()
             .fn_mut_trait()
@@ -335,8 +342,8 @@ fn rewrite(body: &Body, site: Site, candidates: &[Instance]) -> (Body, Local) {
     };
     let mut next = body.push_raw_bb(BasicBlock { statements: vec![], terminator: new_call(saved) });
     let safety = site.ptr_ty.kind().fn_sig().unwrap().skip_binder().safety;
+    let span = original.source_info.span;
     for candidate in candidates.iter().rev() {
-        let span = original.source_info.span;
         let item = Operand::Constant(ConstOperand {
             span,
             user_ty: None,
@@ -347,7 +354,7 @@ fn rewrite(body: &Body, site: Site, candidates: &[Instance]) -> (Body, Local) {
         let guard = body.push_raw_bb(BasicBlock {
             statements: vec![],
             terminator: Terminator {
-                source_info: original.source_info,
+                source_info: original.source_info.clone(),
                 kind: TerminatorKind::Goto { target: next },
             },
         });
@@ -376,7 +383,7 @@ fn rewrite(body: &Body, site: Site, candidates: &[Instance]) -> (Body, Local) {
         body.replace_terminator(
             &instruction,
             Terminator {
-                source_info: original.source_info,
+                source_info: original.source_info.clone(),
                 kind: TerminatorKind::SwitchInt {
                     discr: Operand::Copy(Place::from(equal)),
                     targets: SwitchTargets::new(vec![(1, call)], next),
