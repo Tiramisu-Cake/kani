@@ -1,0 +1,66 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Guarded Dispatch UbChecks Controls
+on:
+  push:
+    branches:
+      - uninit-ci/kani-guarded-dispatch-ubchecks-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  PARENT_SHA: 360577926de78a06aa37d456d870fce536bee606
+
+jobs:
+  ubchecks:
+    if: github.repository == 'Tiramisu-Cake/kani'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani package
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          out="$RUNNER_TEMP/guarded-dispatch-ubchecks"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git merge-base --is-ancestor "$PARENT_SHA" "$GITHUB_SHA"
+          git diff --exit-code "$PARENT_SHA" "$GITHUB_SHA" -- rust-toolchain.toml kani-dependencies Cargo.lock
+          {
+            printf 'ref=%s\n' "$GITHUB_REF"
+            git log -1 --format='package=%H%ntree=%T%nparent=%P'
+            printf 'rule_parent=%s\n' "$PARENT_SHA"
+            git log --format='%H %s' "$PARENT_SHA..$GITHUB_SHA"
+            sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+              .github/workflows/uninit-guarded-dispatch-ubchecks.yml \
+              scripts/ci/guarded-dispatch-ubchecks.{sh,py,rs}
+          } > "$out/sources.txt"
+          cat "$out/sources.txt"
+
+      - name: Setup Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Run the paired UbChecks controls
+        run: bash scripts/ci/guarded-dispatch-ubchecks.sh
+
+      - name: Upload UbChecks control evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani-guarded-dispatch-ubchecks-${{ github.sha }}
+          path: ${{ runner.temp }}/guarded-dispatch-ubchecks
+          if-no-files-found: error
+          retention-days: 14
