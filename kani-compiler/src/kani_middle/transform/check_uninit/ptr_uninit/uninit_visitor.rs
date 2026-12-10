@@ -20,8 +20,8 @@ use crate::{
         attributes::{KaniAttributes, fn_marker},
         nonnull_pointee,
         points_to::{
-            FnPtrTargets, fn_ptr_call_targets, fn_ptr_target, resolve_callee,
-            unsupported_call_reason,
+            FnPtrTargets, fn_ptr_call_targets, fn_ptr_call_targets_excluding, fn_ptr_target,
+            is_guarded_residual, resolve_callee, unsupported_call_reason,
         },
         transform::instance_body,
     },
@@ -51,6 +51,7 @@ pub struct CheckUninitVisitor<'a, 'tcx> {
     stubbed: &'a HashSet<FnDef>,
     /// The targets of calls through function pointers that are instrumented as calls to them.
     fn_ptr_targets: FnPtrTargets,
+    residual: Option<Local>,
     /// All target instructions in the body.
     targets: Vec<InitRelevantInstruction>,
     /// Current analysis target, eventually needs to be added to a list of all targets.
@@ -114,7 +115,12 @@ impl TargetFinder for CheckUninitVisitor<'_, '_> {
 }
 
 impl<'a, 'tcx> CheckUninitVisitor<'a, 'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, instance: Instance, stubbed: &'a HashSet<FnDef>) -> Self {
+    pub fn new(
+        tcx: TyCtxt<'tcx>,
+        instance: Instance,
+        stubbed: &'a HashSet<FnDef>,
+        residual: Option<Local>,
+    ) -> Self {
         Self {
             tcx,
             instance,
@@ -122,6 +128,7 @@ impl<'a, 'tcx> CheckUninitVisitor<'a, 'tcx> {
             box_pointers: HashSet::new(),
             stubbed,
             fn_ptr_targets: FnPtrTargets::new(),
+            residual,
             targets: vec![],
             current_target: InitRelevantInstruction {
                 source: SourceInstruction::Statement { idx: 0, bb: 0 },
@@ -140,7 +147,13 @@ impl<'a, 'tcx> CheckUninitVisitor<'a, 'tcx> {
     /// the body before Kani's transformations, which that analysis reads, and Kani does not
     /// replace the target's body, which that analysis reads before any transformation as well.
     fn proven_fn_ptr_targets(&self, body: &MutableBody) -> FnPtrTargets {
-        let targets = fn_ptr_call_targets(self.tcx, body.blocks(), body.locals(), body.arg_count());
+        let targets = fn_ptr_call_targets_excluding(
+            self.tcx,
+            body.blocks(),
+            body.locals(),
+            body.arg_count(),
+            self.residual,
+        );
         if targets.values().all(Option::is_none) || self.has_loop_contract(body) {
             return FnPtrTargets::new();
         }
@@ -680,7 +693,10 @@ impl MirVisitor for CheckUninitVisitor<'_, '_> {
                         // A call through a function pointer with a proven target calls an
                         // ordinary function with a body, as a direct call to that target does.
                         let span = term.source_info.span;
-                        match fn_ptr_target(&self.fn_ptr_targets, func_ty, span) {
+                        let target = (!is_guarded_residual(func, self.residual))
+                            .then(|| fn_ptr_target(&self.fn_ptr_targets, func_ty, span))
+                            .flatten();
+                        match target {
                             Some(target) => {
                                 self.instrument_call_with_body(&target, args, destination)
                             }

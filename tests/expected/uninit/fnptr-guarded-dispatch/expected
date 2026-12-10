@@ -1,0 +1,40 @@
+fnptr_guarded_two_targets.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+fnptr_guarded_two_targets.cover.\
+	 - Status: SATISFIED\
+	 - Description: "guarded path calls padding-copy target"
+
+fnptr_guarded_two_targets.cover.\
+	 - Status: SATISFIED\
+	 - Description: "guarded path calls untouched target"
+
+fnptr_guarded_two_targets.cover.\
+	 - Status: SATISFIED\
+	 - Description: "the untouched target leaves the initialized slot unchanged"
+
+fnptr_direct_baseline.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+fnptr_direct_baseline.cover.\
+	 - Status: SATISFIED\
+	 - Description: "paired direct baseline untouched branch"
+
+fnptr_guarded_clean.cover.\
+	 - Status: SATISFIED\
+	 - Description: "clean guarded path reaches the end"
+
+.unsupported_construct.\
+	 - Status: SUCCESS\
+	 - Description: "Kani does not support memory initialization checks across calls through function pointers."
+
+.unsupported_construct.\
+	 - Status: FAILURE\
+	 - Description: "Kani does not support memory initialization checks across calls through function pointers."
+
+Verification failed for - fnptr_guarded_two_targets
+Verification failed for - fnptr_direct_baseline
+Verification failed for - fnptr_guarded_residual_closure
+Complete - 2 successfully verified harnesses, 3 failures, 5 total.

@@ -96,10 +96,24 @@ impl GotocCodegenBackend {
         // disadvantage of not having a precomputed call graph for the global passes to use. The
         // call graph could be used, for example, in resolving function pointer or vtable calls for
         // global passes that need this.
-        let (mut items, call_graph) = with_timer(
+        let (mut items, mut call_graph) = with_timer(
             || collect_reachable_items(tcx, transformer, starting_items),
             "codegen reachability analysis",
         );
+
+        if let [MonoItem::Fn(root)] = starting_items
+            && transformer.guarded_dispatch_selected(*root)
+        {
+            let hooks = super::overrides::fn_hooks();
+            if transformer.prepare_guarded_dispatch(tcx, *root, &items, |instance| {
+                hooks.hook_applies(tcx, instance).is_some()
+            }) {
+                (items, call_graph) = with_timer(
+                    || collect_reachable_items(tcx, transformer, starting_items),
+                    "codegen reachability analysis after guarded dispatch",
+                );
+            }
+        }
 
         // Retrieve all instances from the currently codegened items.
         let instances = items

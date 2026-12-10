@@ -67,12 +67,20 @@ impl GlobalPass for DelayedUbPass {
         transformer: &mut BodyTransformation,
     ) -> bool {
         let mut modified = false;
+        let effective = transformer.guarded_dispatch.as_ref().map(|plan| &plan.analysis);
         // Collect all analysis targets (pointers to places reading and writing from which should be
         // tracked).
         let targets: HashSet<_> = instances
             .iter()
-            .flat_map(|instance| {
-                let body = instance_body(tcx, *instance).unwrap();
+            .filter_map(|instance| {
+                let body = if let Some(effective) = effective {
+                    effective.bodies.get(instance)?.body.as_ref().clone()
+                } else {
+                    instance_body(tcx, *instance).unwrap()
+                };
+                Some((instance, body))
+            })
+            .flat_map(|(instance, body)| {
                 let mut visitor = InitialTargetVisitor::new(body.clone());
                 visitor.visit_body(&body);
                 // Convert all places into the format of aliasing graph for later comparison.
@@ -104,8 +112,13 @@ impl GlobalPass for DelayedUbPass {
                     MonoItem::GlobalAsm(_) => None,
                 };
                 if let Some(instance) = entry_fn {
-                    let body = instance_body(tcx, instance).unwrap();
-                    let results = run_points_to_analysis(&body, tcx, instance, call_graph);
+                    let body = if let Some(effective) = effective {
+                        effective.bodies[&instance].body.as_ref().clone()
+                    } else {
+                        instance_body(tcx, instance).unwrap()
+                    };
+                    let results =
+                        run_points_to_analysis(&body, tcx, instance, call_graph, effective);
                     global_points_to_graph.join(&results);
                 }
             }

@@ -41,7 +41,7 @@ use rustc_middle::{
 };
 use rustc_mir_dataflow::{Analysis, Forward, JoinSemiLattice};
 use rustc_public::mir::{
-    Body as StableBody,
+    Body as StableBody, Local as StableLocal,
     mono::{Instance as StableInstance, InstanceKind as StableInstanceKind},
 };
 use rustc_public::rustc_internal;
@@ -50,6 +50,21 @@ use rustc_span::Spanned;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+/// The effective, pre-instrumentation body used by the guarded harness.
+#[derive(Clone, Debug)]
+pub(crate) struct AnalysisBody {
+    pub body: Rc<StableBody>,
+    pub targets: FnPtrTargets,
+    pub residual: Option<StableLocal>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AnalysisBodies {
+    pub bodies: HashMap<StableInstance, AnalysisBody>,
+    /// Codegen hooks with no aliasing effect among tracked locations.
+    pub hooks: HashSet<StableInstance>,
+}
 
 /// A callee's body converted to internal MIR, with the proven targets of its calls through
 /// function pointers.
@@ -65,6 +80,7 @@ struct RunContext<'a, 'tcx> {
     call_graph: &'a CallGraph,
     active_calls: &'a RefCell<HashSet<Instance<'tcx>>>,
     ctor_bodies: &'a CtorBodies<'tcx>,
+    effective: Option<&'a AnalysisBodies>,
 }
 
 /// Main points-to analysis object.
@@ -75,6 +91,8 @@ struct PointsToAnalysis<'a, 'tcx> {
     /// another crate has no body in `rustc_public`, so `build_missing_body` builds one, and the
     /// fixpoint solver visits each call terminator several times.
     ctor_bodies: &'a CtorBodies<'tcx>,
+    effective: Option<&'a AnalysisBodies>,
+    residual: Option<StableLocal>,
     instance: Instance<'tcx>,
     body: &'a Body<'tcx>,
     /// The targets of calls through function pointers in `body` that the instrumentation may
@@ -92,18 +110,21 @@ struct PointsToAnalysis<'a, 'tcx> {
 
 /// Public points-to analysis entry point. Performs the analysis on a body, outputting the graph
 /// containing aliasing information of the body itself and any body reachable from it.
-pub fn run_points_to_analysis<'tcx>(
+pub(crate) fn run_points_to_analysis<'tcx>(
     body: &StableBody,
     tcx: TyCtxt<'tcx>,
     instance: StableInstance,
     call_graph: &CallGraph,
+    effective: Option<&AnalysisBodies>,
 ) -> PointsToGraph<'tcx> {
-    // Dataflow analysis does not yet work with StableMIR, so need to perform backward
-    // conversion.
+    // The dataflow engine takes internal MIR.
     let internal_instance = rustc_internal::internal(tcx, instance);
     let internal_body = body.internal_mir(tcx);
-    let fn_ptr_targets =
-        fn_ptr_call_targets(tcx, &body.blocks, body.locals(), body.arg_locals().len());
+    let fn_ptr_targets = if let Some(effective) = effective {
+        effective.bodies[&instance].targets.clone()
+    } else {
+        fn_ptr_call_targets(tcx, &body.blocks, body.locals(), body.arg_locals().len())
+    };
     let active_calls = RefCell::new(HashSet::new());
     let ctor_bodies = RefCell::new(HashMap::new());
     PointsToAnalysis::run(
@@ -111,7 +132,13 @@ pub fn run_points_to_analysis<'tcx>(
         &fn_ptr_targets,
         internal_instance,
         PointsToGraph::empty(),
-        RunContext { tcx, call_graph, active_calls: &active_calls, ctor_bodies: &ctor_bodies },
+        RunContext {
+            tcx,
+            call_graph,
+            active_calls: &active_calls,
+            ctor_bodies: &ctor_bodies,
+            effective,
+        },
     )
 }
 
@@ -125,11 +152,15 @@ impl<'a, 'tcx> PointsToAnalysis<'a, 'tcx> {
         initial_graph: PointsToGraph<'tcx>,
         context: RunContext<'a, 'tcx>,
     ) -> PointsToGraph<'tcx> {
-        let RunContext { tcx, call_graph, active_calls, ctor_bodies } = context;
+        let RunContext { tcx, call_graph, active_calls, ctor_bodies, effective } = context;
+        let residual =
+            effective.and_then(|scope| scope.bodies[&rustc_internal::stable(instance)].residual);
         active_calls.borrow_mut().insert(instance);
         let analysis = Self {
             active_calls,
             ctor_bodies,
+            effective,
+            residual,
             body,
             fn_ptr_targets,
             tcx,
@@ -235,6 +266,12 @@ impl<'tcx> Analysis<'tcx> for PointsToAnalysis<'_, 'tcx> {
         location: Location,
     ) {
         if let TerminatorKind::Call { func, args, destination, .. } = &terminator.kind {
+            if let Operand::Copy(place) | Operand::Move(place) = func
+                && place.projection.is_empty()
+                && Some(place.local.as_usize()) == self.residual
+            {
+                return;
+            }
             let func_ty = rustc_internal::stable(func.ty(self.body, self.tcx));
             // Instrumentation stops execution at unsupported calls before their effects occur.
             // A call through a function pointer with a proven target calls that target.
@@ -244,10 +281,15 @@ impl<'tcx> Analysis<'tcx> for PointsToAnalysis<'_, 'tcx> {
             }) else {
                 return;
             };
+            if self.effective.is_some_and(|scope| scope.hooks.contains(&callee)) {
+                return;
+            }
             let instance = rustc_internal::internal(self.tcx, callee);
             match instance.def {
                 // Intrinsics could introduce aliasing edges we care about, so need to handle them.
-                InstanceKind::Intrinsic(_) => {
+                InstanceKind::Intrinsic(_)
+                    if !self.effective.is_some_and(|scope| scope.bodies.contains_key(&callee)) =>
+                {
                     match Intrinsic::from_instance(&rustc_internal::stable(instance)) {
                         intrinsic if is_identity_aliasing_intrinsic(intrinsic.clone()) => {
                             // Treat the intrinsic as an aggregate, taking a union of all of the
@@ -521,11 +563,23 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
         if let Some(body) = self.ctor_bodies.borrow().get(&callee) {
             return Some(body.clone());
         }
-        let body = instance_body(self.tcx, callee)?;
-        let fn_ptr_targets =
-            fn_ptr_call_targets(self.tcx, &body.blocks, body.locals(), body.arg_locals().len());
-        let body = (Rc::new(body.internal_mir(self.tcx)), Rc::new(fn_ptr_targets));
-        if is_adt_constructor(self.tcx, instance.def_id()) {
+        let (body, targets) = if let Some(effective) = self.effective {
+            let input = effective.bodies.get(&callee)?;
+            if input.residual.is_some() {
+                tracing::debug!(
+                    target: "kani_compiler::kani_middle::transform::guarded_dispatch",
+                    callee = %callee.name(), "points-to loads rewritten shim"
+                );
+            }
+            (input.body.internal_mir(self.tcx), input.targets.clone())
+        } else {
+            let body = instance_body(self.tcx, callee)?;
+            let targets =
+                fn_ptr_call_targets(self.tcx, &body.blocks, body.locals(), body.arg_locals().len());
+            (body.internal_mir(self.tcx), targets)
+        };
+        let body = (Rc::new(body), Rc::new(targets));
+        if self.effective.is_some() || is_adt_constructor(self.tcx, instance.def_id()) {
             self.ctor_bodies.borrow_mut().insert(callee, body.clone());
         }
         Some(body)
@@ -608,6 +662,7 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
                 call_graph: self.call_graph,
                 active_calls: self.active_calls,
                 ctor_bodies: self.ctor_bodies,
+                effective: self.effective,
             },
         );
         // Merge the results into the current state.
@@ -715,6 +770,37 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
             }
         }
     }
+}
+
+/// Test whether the existing transfer covers the intrinsic's effects.
+pub(crate) fn guarded_intrinsic_supported(instance: StableInstance) -> bool {
+    let intrinsic = Intrinsic::from_instance(&instance);
+    is_identity_aliasing_intrinsic(intrinsic.clone())
+        || matches!(
+            intrinsic,
+            Intrinsic::AtomicCxchg
+                | Intrinsic::AtomicCxchgWeak
+                | Intrinsic::AtomicLoad
+                | Intrinsic::AtomicStore
+                | Intrinsic::AtomicAnd
+                | Intrinsic::AtomicMax
+                | Intrinsic::AtomicMin
+                | Intrinsic::AtomicNand
+                | Intrinsic::AtomicOr
+                | Intrinsic::AtomicUmax
+                | Intrinsic::AtomicUmin
+                | Intrinsic::AtomicXadd
+                | Intrinsic::AtomicXor
+                | Intrinsic::AtomicXsub
+                | Intrinsic::Copy
+                | Intrinsic::TypedSwap
+                | Intrinsic::VolatileCopyMemory
+                | Intrinsic::VolatileCopyNonOverlappingMemory
+                | Intrinsic::VolatileLoad
+                | Intrinsic::UnalignedVolatileLoad
+                | Intrinsic::VolatileStore
+                | Intrinsic::UnalignedVolatileStore
+        )
 }
 
 /// Determines if the intrinsic does not influence aliasing beyond being treated as an identity

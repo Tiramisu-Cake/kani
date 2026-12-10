@@ -16,6 +16,7 @@
 //!
 //! For all instrumentation passes, always use exhaustive matches to ensure soundness in case a new
 //! case is added.
+use crate::args::ExtraChecks;
 use crate::kani_middle::codegen_units::CodegenUnit;
 use crate::kani_middle::reachability::CallGraph;
 use crate::kani_middle::transform::body::CheckType;
@@ -37,6 +38,7 @@ use rustc_public::rustc_internal;
 use rustc_span::def_id::DefId;
 use std::collections::HashMap;
 use std::fmt::Debug;
+use std::rc::Rc;
 
 use crate::kani_middle::transform::rustc_intrinsics::RustcIntrinsicsPass;
 pub use internal_mir::RustcInternalMir;
@@ -87,6 +89,7 @@ mod check_uninit;
 mod check_values;
 mod contracts;
 mod dump_mir_pass;
+mod guarded_dispatch;
 mod internal_mir;
 mod kani_intrinsics;
 mod loop_contracts;
@@ -107,6 +110,13 @@ pub struct BodyTransformation {
     inst_passes: Vec<Box<dyn ClonableTransformPass>>,
     /// Cache transformation results.
     cache: HashMap<Instance, TransformationResult>,
+    /// Effective MIR before ValidValue and Uninit, captured on cache misses even when codegen
+    /// ordering warms the shared cache. Rc keeps harness-local clones inexpensive.
+    before_checks: Option<HashMap<Instance, guarded_dispatch::EffectiveBody>>,
+    /// Number of stubbing passes preceding the guarded dispatch insertion point.
+    guarded_dispatch_boundary: usize,
+    loop_contract_pass: Option<usize>,
+    guarded_dispatch: Option<guarded_dispatch::GuardedDispatch>,
     /// The locals to add to the loop modifies clause of a loop, by the instance of the body that
     /// contains the loop and the instance of the register function that the loop latch calls, as
     /// recorded by the passes (see [TransformPass::take_generated_loop_modifies]).
@@ -123,6 +133,15 @@ impl BodyTransformation {
             stub_passes: vec![],
             inst_passes: vec![],
             cache: Default::default(),
+            before_checks: (queries.args().ub_check.contains(&ExtraChecks::Uninit)
+                && !unit.harnesses.is_empty()
+                && unit.stubs.is_empty()
+                && guarded_dispatch::requested()
+                && unit.harnesses.iter().any(|root| guarded_dispatch::selected(*root)))
+            .then(HashMap::new),
+            guarded_dispatch_boundary: 0,
+            loop_contract_pass: None,
+            guarded_dispatch: None,
             generated_loop_modifies: Default::default(),
             loop_modifies_bindings: Default::default(),
         };
@@ -137,6 +156,7 @@ impl BodyTransformation {
         // This has to come after the contract pass since we want this to only replace the closure
         // body that is relevant for this harness.
         transformer.add_pass(queries, AnyModifiesPass::new(tcx, queries, unit));
+        transformer.guarded_dispatch_boundary = transformer.stub_passes.len();
         transformer.add_pass(
             queries,
             ValidValuePass {
@@ -161,7 +181,10 @@ impl BodyTransformation {
             },
         );
         transformer.add_pass(queries, IntrinsicGeneratorPass::new(unsupported_check_type, queries));
+        let loop_contract_pass = transformer.stub_passes.len();
         transformer.add_pass(queries, LoopContractPass::new(tcx, queries, unit));
+        transformer.loop_contract_pass =
+            (loop_contract_pass != transformer.stub_passes.len()).then_some(loop_contract_pass);
         transformer.add_pass(queries, RustcIntrinsicsPass::new(queries, tcx, &unit.stubs));
         transformer
     }
@@ -173,20 +196,73 @@ impl BodyTransformation {
             .entry(instance)
             .or_insert_with(|| {
                 // Transform and add to the cache if there's no existing entry.
-                let mut body = instance_body(tcx, instance).unwrap_or_else(|| {
-                    panic!("expected a body for instance `{}`", instance.name())
-                });
+                let guarded = self.guarded_dispatch.as_ref().filter(|plan| plan.shim == instance);
+                // The plan owns the exact prefix of the first reachability body. Admission
+                // checked that passes after AnyModifies did not change this shim. Replay only
+                // the checks, with the same identity and the fresh residual local.
+                let (mut body, mut modified, mut body_source) = if let Some(plan) = guarded {
+                    (plan.rewritten.body.as_ref().clone(), true, plan.rewritten.source)
+                } else {
+                    (
+                        instance_body(tcx, instance).unwrap_or_else(|| {
+                            panic!("expected a body for instance `{}`", instance.name())
+                        }),
+                        false,
+                        instance,
+                    )
+                };
+                let mut changed_after_boundary = false;
+                let mut loop_contract = false;
+                if guarded.is_none() {
+                    for (index, pass) in self.stub_passes.iter_mut().enumerate() {
+                        let transform_instance = pass.transform_instance(instance, body_source);
+                        let (changed, output) = pass.transform(tcx, body, transform_instance);
+                        if let Some(source) = pass.take_body_source() {
+                            body_source = source;
+                        }
+                        modified |= changed;
+                        changed_after_boundary |=
+                            changed && index >= self.guarded_dispatch_boundary;
+                        loop_contract |= changed && Some(index) == self.loop_contract_pass;
+                        body = output;
+                        self.generated_loop_modifies.extend(
+                            pass.take_generated_loop_modifies()
+                                .into_iter()
+                                .map(|(register_fn, locals)| ((instance, register_fn), locals)),
+                        );
+                        self.loop_modifies_bindings.extend(
+                            pass.take_loop_modifies_bindings()
+                                .into_iter()
+                                .map(|(binding, register_fn)| ((instance, binding), register_fn)),
+                        );
+                    }
+                }
 
-                let mut modified = false;
-                let mut body_source = instance;
-                for pass in self.stub_passes.iter_mut().chain(self.inst_passes.iter_mut()) {
+                if let Some(bodies) = &mut self.before_checks {
+                    bodies.insert(
+                        instance,
+                        guarded_dispatch::EffectiveBody {
+                            body: Rc::new(body.clone()),
+                            source: body_source,
+                            changed_after_boundary,
+                            loop_contract,
+                        },
+                    );
+                }
+                for pass in &mut self.inst_passes {
                     let transform_instance = pass.transform_instance(instance, body_source);
-                    let result = pass.transform(tcx, body, transform_instance);
+                    let residual = guarded.map(|plan| plan.residual);
+                    let (changed, output) = pass.transform_with_guarded_residual(
+                        tcx,
+                        body,
+                        transform_instance,
+                        residual,
+                    );
                     if let Some(source) = pass.take_body_source() {
                         body_source = source;
                     }
-                    modified |= result.0;
-                    body = result.1;
+                    modified |= changed;
+                    body = output;
                     self.generated_loop_modifies.extend(
                         pass.take_generated_loop_modifies()
                             .into_iter()
@@ -202,6 +278,37 @@ impl BodyTransformation {
                 TransformationResult(body, modified)
             })
             .0
+    }
+
+    pub(crate) fn guarded_dispatch_selected(&self, root: Instance) -> bool {
+        self.before_checks.is_some() && guarded_dispatch::selected(root)
+    }
+
+    /// Install a harness-local plan after the first reachability pass populated effective MIR.
+    pub(crate) fn prepare_guarded_dispatch(
+        &mut self,
+        tcx: TyCtxt,
+        root: Instance,
+        items: &[MonoItem],
+        is_hook: impl Fn(Instance) -> bool,
+    ) -> bool {
+        let Some(bodies) = &self.before_checks else { return false };
+        let plan = match guarded_dispatch::plan(tcx, root, items, bodies, is_hook) {
+            Ok(plan) => plan,
+            Err(reason) => {
+                tracing::debug!(
+                    target: "kani_compiler::kani_middle::transform::guarded_dispatch",
+                    %reason, "guarded dispatch declined for {}", root.name()
+                );
+                return false;
+            }
+        };
+        let shim = plan.shim;
+        self.cache.remove(&shim);
+        self.generated_loop_modifies.retain(|(instance, _), _| *instance != shim);
+        self.loop_modifies_bindings.retain(|(instance, _), _| *instance != shim);
+        self.guarded_dispatch = Some(plan);
+        true
     }
 
     /// The locals of the transformed body of `instance` that codegen adds to the loop modifies
@@ -259,6 +366,17 @@ pub(crate) trait TransformPass: Debug {
 
     /// Run a transformation pass in the function body.
     fn transform(&mut self, tcx: TyCtxt, body: Body, instance: Instance) -> (bool, Body);
+
+    /// Passes other than Uninit do not use the residual identity.
+    fn transform_with_guarded_residual(
+        &mut self,
+        tcx: TyCtxt,
+        body: Body,
+        instance: Instance,
+        _residual: Option<Local>,
+    ) -> (bool, Body) {
+        self.transform(tcx, body, instance)
+    }
 
     /// Select the instance whose attributes apply to this pass. `body_source` identifies the
     /// resolved ordinary stub supplying the body when a replacement has been applied.

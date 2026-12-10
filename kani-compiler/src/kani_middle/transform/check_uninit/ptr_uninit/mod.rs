@@ -17,7 +17,7 @@ use rustc_middle::ty::TyCtxt;
 use rustc_public::rustc_internal;
 use rustc_public::{
     CrateDef,
-    mir::{Body, Mutability, Place, mono::Instance},
+    mir::{Body, Local, Mutability, Place, mono::Instance},
     ty::{FnDef, GenericArgs, Ty},
 };
 use std::collections::{HashMap, HashSet};
@@ -55,6 +55,16 @@ impl TransformPass for UninitPass {
     }
 
     fn transform(&mut self, tcx: TyCtxt, body: Body, instance: Instance) -> (bool, Body) {
+        self.transform_with_guarded_residual(tcx, body, instance, None)
+    }
+
+    fn transform_with_guarded_residual(
+        &mut self,
+        tcx: TyCtxt,
+        body: Body,
+        instance: Instance,
+        residual: Option<Local>,
+    ) -> (bool, Body) {
         trace!(function=?instance.name(), "transform");
 
         let mut changed = false;
@@ -73,7 +83,7 @@ impl TransformPass for UninitPass {
             self.safety_check_type.clone(),
             self.unsupported_check_type.clone(),
             &mut self.mem_init_fn_cache,
-            CheckUninitVisitor::new(tcx, instance, &self.stubbed),
+            CheckUninitVisitor::new(tcx, instance, &self.stubbed, residual),
         );
 
         (changed || instrumentation_added, body)

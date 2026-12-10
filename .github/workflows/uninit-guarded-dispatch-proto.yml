@@ -1,0 +1,183 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Guarded Dispatch Prototype
+on:
+  push:
+    branches:
+      - uninit-ci/kani-guarded-dispatch-proto-20261212
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  uninit:
+    if: github.ref == 'refs/heads/uninit-ci/kani-guarded-dispatch-proto-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies .github/workflows/uninit-guarded-dispatch-proto.yml
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        run: cargo build-dev
+
+      - name: Built tools identity
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Check guarded dispatch fixtures and emit MIR
+        env:
+          KANI_GUARDED_DISPATCH_HARNESS: fnptr_guarded_two_targets,fnptr_guarded_clean,fnptr_guarded_residual_closure,fnptr_guarded_overlap_b_copy
+          KANI_LOG: kani_compiler::kani_middle::transform::guarded_dispatch=debug
+        run: |
+          output="$RUNNER_TEMP/kani-guarded-dispatch-proto"
+          fixture='uninit/fnptr-guarded-dispatch'
+          test_name="[expected] expected/$fixture/main.rs"
+          mkdir -p "$output"
+          fixture_source='tests/expected/uninit/fnptr-guarded-dispatch/main.rs'
+
+          # Keep properties and statuses bound to their harness.
+          section() {
+            awk -v header="Checking harness $3..." '
+              /^Checking harness / { show = ($0 == header) }
+              show
+            ' "$1" > "$2"
+            test -s "$2"
+          }
+          property() {
+            awk -v name="$2" -v status="$3" -v detail="$4" '
+              /^Check [0-9]+: / { check_name = $0; check_status = ""; next }
+              /^[[:space:]]+- Status: / {
+                check_status = $0; sub(/^[[:space:]]+- Status: /, "", check_status); next
+              }
+              /^[[:space:]]+- Description: / {
+                if (check_name ~ name && check_status == status && index($0, detail)) found = 1
+              }
+              END { exit !found }
+            ' "$1"
+          }
+          shim='call_mut.*[.]unsupported_construct[.][0-9]+'
+          barrier='Kani does not support memory initialization checks across calls through function pointers.'
+          delayed='Undefined Behavior: Reading from an uninitialized pointer of type `u128`'
+
+          # Use the same build with the plan unset to exercise B on the same source.
+          baseline_status=0
+          env -u KANI_GUARDED_DISPATCH_HARNESS RUSTFLAGS='-D warnings -Zmir-opt-level=0' \
+            kani "$fixture_source" -Z uninit-checks --output-format regular \
+            > "$output/base.out" 2> "$output/base.err" || baseline_status=$?
+          cat "$output/base.out"
+          cat "$output/base.err"
+          test "$baseline_status" -eq 1
+          for harness in fnptr_guarded_two_targets fnptr_guarded_residual_closure; do
+            section "$output/base.out" "$output/base-$harness.txt" "$harness"
+            property "$output/base-$harness.txt" "$shim" FAILURE "$barrier"
+          done
+          if property "$output/base-fnptr_guarded_two_targets.txt" '[.]safety_check[.]' FAILURE "$delayed"; then
+            echo 'UNEXPECTED: the B shim reached the delayed caller check' >&2
+            exit 2
+          fi
+          section "$output/base.out" "$output/base-direct.txt" fnptr_direct_baseline
+          property "$output/base-direct.txt" '[.]safety_check[.]' FAILURE "$delayed"
+
+          # The candidate run is the only one with the selector set. Start with a clean MIR set
+          # so uploaded files are guaranteed to come from this prototype run.
+          find tests/expected/uninit/fnptr-guarded-dispatch -type f -name '*.kani.mir' -delete
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            --exact "$test_name" --color never --force-rerun --build-base "$output" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          mkdir -p "$output/mir"
+          find tests/expected/uninit/fnptr-guarded-dispatch -type f -name '*.kani.mir' \
+            -exec cp '{}' "$output/mir/" \;
+          cat "$output/compiletest.txt"
+          stdout="$output/$fixture/main.out"
+          if ! test -s "$stdout"; then
+            echo "UNEXPECTED: missing output for $test_name" >&2
+            exit 2
+          fi
+          cat "$stdout"
+          grep -qxF 'Complete - 2 successfully verified harnesses, 3 failures, 5 total.' "$stdout"
+          grep -qxF "test $test_name ... ok" "$output/compiletest.txt"
+          test "$status" -eq 0
+
+          stderr="$output/$fixture/main.err"
+          for harness in fnptr_guarded_two_targets fnptr_guarded_clean fnptr_guarded_residual_closure; do
+            section "$stdout" "$output/$harness.txt" "$harness"
+            grep -E "guarded dispatch admitted.*$harness" "$stderr"
+          done
+          grep -E 'guarded dispatch declined.*fnptr_guarded_overlap_b_copy' "$stderr"
+          grep -F 'points-to loads rewritten shim' "$stderr"
+          property "$output/fnptr_guarded_two_targets.txt" '[.]safety_check[.]' FAILURE "$delayed"
+          property "$output/fnptr_guarded_two_targets.txt" "$shim" SUCCESS "$barrier"
+          property "$output/fnptr_guarded_clean.txt" "$shim" SUCCESS "$barrier"
+          property "$output/fnptr_guarded_residual_closure.txt" "$shim" FAILURE "$barrier"
+
+          # Require reify, a pointer copy and a call through a local in the overlap MIR.
+          find "$output/mir" -type f -name '*.kani.mir' -print > "$output/mir-files.txt"
+          test -s "$output/mir-files.txt"
+          awk '/^fn .*fnptr_guarded_overlap_b_copy\(/ { inside=1 }
+               inside { print }
+               inside && /^}/ { exit }' "$output"/mir/*.kani.mir > "$output/overlap.kani.mir"
+          test -s "$output/overlap.kani.mir"
+          awk '
+            /initialize_slot.*ReifyFnPointer/ && $1 ~ /^_[0-9]+$/ && $2 == "=" {
+              reified[$1] = 1
+            }
+            $1 ~ /^_[0-9]+$/ && $2 == "=" && $3 ~ /^(copy|move)$/ {
+              operand = $4
+              if (sub(/;$/, "", operand) && (operand in reified || operand in copied)) {
+                copied[$1] = 1
+              }
+              if (sub(/\(.*/, "", operand) && operand in copied) {
+                indirect = 1
+              }
+            }
+            END { exit !indirect }
+          ' "$output/overlap.kani.mir"
+          if grep -Eq 'initialize_slot\([^)]*\) ->' "$output/overlap.kani.mir"; then
+            echo 'UNEXPECTED: overlap MIR has a direct candidate call' >&2
+            exit 2
+          fi
+          echo 'Emitted MIR files:'
+          cat "$output/mir-files.txt"
+          echo 'Overlap harness MIR:'
+          cat "$output/overlap.kani.mir"
+          echo 'Compiletest output and MIR are retained as the workflow artifact.'
+
+      - name: Upload guarded dispatch diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kani-guarded-dispatch-proto-${{ github.sha }}
+          path: ${{ runner.temp }}/kani-guarded-dispatch-proto
+          if-no-files-found: warn
+          retention-days: 14

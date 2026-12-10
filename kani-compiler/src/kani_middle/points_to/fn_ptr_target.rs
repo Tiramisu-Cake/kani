@@ -43,10 +43,29 @@ pub(crate) fn fn_ptr_call_targets(
     locals: &[LocalDecl],
     arg_count: usize,
 ) -> FnPtrTargets {
+    fn_ptr_call_targets_excluding(tcx, blocks, locals, arg_count, None)
+}
+
+/// Identify a guarded residual by its operand, independently of the call's diagnostic span.
+pub(crate) fn is_guarded_residual(func: &Operand, residual: Option<Local>) -> bool {
+    matches!(func, Operand::Copy(place) | Operand::Move(place)
+        if place.projection.is_empty() && Some(place.local) == residual)
+}
+
+pub(crate) fn fn_ptr_call_targets_excluding(
+    tcx: TyCtxt,
+    blocks: &[BasicBlock],
+    locals: &[LocalDecl],
+    arg_count: usize,
+    residual: Option<Local>,
+) -> FnPtrTargets {
     let mut targets = FnPtrTargets::new();
     let mut definitions = None;
     for block in blocks {
         let TerminatorKind::Call { func, args, .. } = &block.terminator.kind else { continue };
+        if is_guarded_residual(func, residual) {
+            continue;
+        }
         let Ok(func_ty) = func.ty(locals) else { continue };
         if !func_ty.kind().is_fn_ptr() {
             continue;
@@ -211,7 +230,7 @@ fn constant_target(constant: &ConstOperand) -> Option<Instance> {
 }
 
 /// The function a function item reifies to, if reachability and codegen agree on it.
-fn reified_target(item_ty: Ty) -> Option<Instance> {
+pub(crate) fn reified_target(item_ty: Ty) -> Option<Instance> {
     let TyKind::RigidTy(RigidTy::FnDef(def, args)) = item_ty.kind() else { return None };
     let target = Instance::resolve(def, &args).ok()?;
     (Instance::resolve_for_fn_ptr(def, &args).ok()? == target).then_some(target)
@@ -220,7 +239,7 @@ fn reified_target(item_ty: Ty) -> Option<Instance> {
 /// Whether `target` takes `arg_count` arguments through a pointer of type `fn_ptr_ty` as an
 /// ordinary Rust function: one parameter per argument, of the same type, and the same return
 /// type. A closure or a shim may untuple its arguments (`spread_arg`) or take a receiver first.
-fn receives_plain_arguments(
+pub(crate) fn receives_plain_arguments(
     tcx: TyCtxt,
     target: Instance,
     fn_ptr_ty: Ty,
