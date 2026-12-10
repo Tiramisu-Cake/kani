@@ -91,7 +91,9 @@ jobs:
             stub_verified_init:replaced_late_read:SUCCESSFUL:observed
             stub_verified_init:check_write_padded:SUCCESSFUL:observed
             stub_verified_init:replaced_value_is_arbitrary:SUCCESSFUL:predicted
+            stub_verified_init:padded_then_replaced_read:SUCCESSFUL:predicted
             stub_verified_init:check_then_read:FAILED:predicted
+            stub_verified_init:check_ensures_initialized:FAILED:predicted
           )
           fixture=stub_verified_init
           test_out() {
@@ -132,6 +134,8 @@ jobs:
           missing=$(awk -F'\t' 'NR > 1 && $3 != "SUCCESSFUL" && $3 != "FAILED" {print $1 "." $2}' \
             "$output/status.tsv")
           [[ -z "$missing" ]] || unexpected "harnesses without a single verification result: $missing"
+          mismatched=$(awk -F'\t' 'NR > 1 && $5 != "yes" {print $1 "." $2}' "$output/status.tsv")
+          [[ -z "$mismatched" ]] || unexpected "results that differ from the record: $mismatched"
           exit "$status"
 
       - name: Upload sections

@@ -14,6 +14,15 @@ check_then_read.safety_check.\
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 
+padded_then_replaced_read.safety_check.\
+	 - Status: SUCCESS\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
+
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer"\
+	 - Location: library/kani_core/src/mem.rs:
+
 Verification failed for - original_late_read
 Verification failed for - check_then_read
-Complete - 3 successfully verified harnesses, 2 failures, 5 total.
+Verification failed for - check_ensures_initialized
+Complete - 4 successfully verified harnesses, 3 failures, 7 total.
