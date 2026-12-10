@@ -84,16 +84,16 @@ jobs:
           printf 'stub-verified-init compiletest exit=%s\n' "$status"
 
           # fixture:harness:outcome recorded in `.expected`:basis of the record.
-          # `observed`: the same harness, under another name, was seen in CI run 48463371160 of the
-          # points-to repro package. `predicted`: not run yet.
+          # `observed`: seen in CI run 48514926404 of this package; the first three also, under other
+          # names, in run 48463371160 of the points-to repro package.
           cases=(
             stub_verified_init:original_late_read:FAILED:observed
             stub_verified_init:replaced_late_read:SUCCESSFUL:observed
             stub_verified_init:check_write_padded:SUCCESSFUL:observed
-            stub_verified_init:replaced_value_is_arbitrary:SUCCESSFUL:predicted
-            stub_verified_init:padded_then_replaced_read:SUCCESSFUL:predicted
-            stub_verified_init:check_then_read:FAILED:predicted
-            stub_verified_init:check_ensures_initialized:FAILED:predicted
+            stub_verified_init:replaced_value_is_arbitrary:SUCCESSFUL:observed
+            stub_verified_init:padded_then_replaced_read:SUCCESSFUL:observed
+            stub_verified_init:check_then_read:FAILED:observed
+            stub_verified_init:check_ensures_initialized:FAILED:observed
           )
           fixture=stub_verified_init
           test_out() {

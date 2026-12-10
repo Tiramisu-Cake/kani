@@ -20,7 +20,7 @@ padded_then_replaced_read.safety_check.\
 
 	 - Status: FAILURE\
 	 - Description: "Undefined Behavior: Reading from an uninitialized pointer"\
-	 - Location: library/kani_core/src/mem.rs:
+in function kani::mem::assert_is_initialized::<u128>
 
 Verification failed for - original_late_read
 Verification failed for - check_then_read
