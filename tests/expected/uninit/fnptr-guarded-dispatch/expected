@@ -28,11 +28,11 @@ fnptr_guarded_clean.cover.\
 
 .unsupported_construct.\
 	 - Status: SUCCESS\
-	 - Description: "Kani does not support memory initialization checks across calls through function pointers."
+	 - Description: "Kani does not support memory initialization checks across calls through function pointers.
 
 .unsupported_construct.\
 	 - Status: FAILURE\
-	 - Description: "Kani does not support memory initialization checks across calls through function pointers."
+	 - Description: "Kani does not support memory initialization checks across calls through function pointers.
 
 Verification failed for - fnptr_guarded_two_targets
 Verification failed for - fnptr_direct_baseline
