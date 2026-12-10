@@ -10,7 +10,7 @@ out="$RUNNER_TEMP/guarded-dispatch-u3"
 work="$RUNNER_TEMP/guarded-dispatch-u3-work"
 build="$std/kani_build"
 report="$root/scripts/ci/guarded-dispatch-u3.py"
-fixture="$root/tests/expected/uninit/fnptr-guarded-geometry/main.rs"
+fixture="$root/scripts/ci/guarded-dispatch-geometry.rs"
 geometry=fnptr_guarded_geometry
 status=0
 
