@@ -53,13 +53,13 @@ fn check_then_read() {
 }
 
 #[kani::modifies(target)]
-#[kani::ensures(|_| kani::mem::can_dereference(&*target))]
-fn write_padded_ensures(target: &mut u128) {
-    unsafe { *(target as *mut u128 as *mut (u8, u32, u64)) = (4, 4, 4) };
+#[kani::ensures(|_| kani::mem::can_dereference(target))]
+unsafe fn write_padded_ensures(target: *mut u128) {
+    unsafe { *(target as *mut (u8, u32, u64)) = (4, 4, 4) };
 }
 
 #[kani::proof_for_contract(write_padded_ensures)]
 fn check_ensures_initialized() {
     let mut value: u128 = 0;
-    write_padded_ensures(&mut value);
+    unsafe { write_padded_ensures(&mut value as *mut u128) };
 }
