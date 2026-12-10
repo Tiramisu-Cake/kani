@@ -9,8 +9,6 @@
 
 #![feature(fn_traits)]
 
-use std::ptr;
-
 type Target = fn(*mut u128) -> u8;
 
 fn same_address(f: Target, candidate: Target) -> bool {
@@ -24,15 +22,12 @@ struct Padded {
     last: u64,
 }
 
-/// Copies a fully initialized aggregate whose C layout contains padding over the slot.
+/// Write the fields of a C-layout aggregate over the slot, leaving padding uninitialized.
 #[inline(never)]
-fn copy_padded(slot: *mut u128) -> u8 {
-    let source = Padded { first: 1, middle: 2, last: 3 };
-    // Keep the bytewise copy in this ordinary address-taken function. The test observes the
-    // delayed `CheckRef` on the caller's local `u128` after the call returns.
-    unsafe {
-        ptr::copy_nonoverlapping(&source, slot.cast::<Padded>(), 1);
-    }
+fn write_padded(slot: *mut u128) -> u8 {
+    // The layout-changing cast seeds points-to inside this target. The typed write sets
+    // shadow state for the fields and padding without calling the std precondition wrapper.
+    unsafe { *(slot as *mut Padded) = Padded { first: 1, middle: 2, last: 3 } };
     1
 }
 
@@ -59,11 +54,11 @@ fn call_through_fn_mut(f: &mut Target, slot: *mut u128) -> u8 {
 fn fnptr_guarded_two_targets() {
     let mut value = 0u128;
     let slot = &raw mut value;
-    let mut f: Target = if kani::any() { copy_padded } else { leave_slot };
+    let mut f: Target = if kani::any() { write_padded } else { leave_slot };
     let result = call_through_fn_mut(&mut f, slot);
-    kani::cover!(result == 1, "guarded path calls padding-copy target");
+    kani::cover!(result == 1, "guarded path calls padding-write target");
     kani::cover!(result == 2, "guarded path calls untouched target");
-    // Ordinary MIR Copy after the shim call; the padding-copy arm must be linked through
+    // Ordinary MIR Copy after the shim call; the padding-write arm must be linked through
     // points-to's loading of the rewritten shim body.
     let observed: u128 = value;
     kani::cover!(observed == 0, "the untouched target leaves the initialized slot unchanged");
@@ -73,8 +68,8 @@ fn fnptr_guarded_two_targets() {
 fn fnptr_direct_baseline() {
     let mut value = 0u128;
     let slot = &raw mut value;
-    let choose_padding_copy = kani::any();
-    let _result = if choose_padding_copy { copy_padded(slot) } else { leave_slot(slot) };
+    let choose_padded_write = kani::any();
+    let _result = if choose_padded_write { write_padded(slot) } else { leave_slot(slot) };
     let observed: u128 = value;
     kani::cover!(observed == 0, "paired direct baseline untouched branch");
 }

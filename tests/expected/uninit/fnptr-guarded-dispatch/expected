@@ -4,7 +4,7 @@ fnptr_guarded_two_targets.safety_check.\
 
 fnptr_guarded_two_targets.cover.\
 	 - Status: SATISFIED\
-	 - Description: "guarded path calls padding-copy target"
+	 - Description: "guarded path calls padding-write target"
 
 fnptr_guarded_two_targets.cover.\
 	 - Status: SATISFIED\

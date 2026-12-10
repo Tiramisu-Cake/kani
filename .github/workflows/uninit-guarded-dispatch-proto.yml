@@ -121,7 +121,8 @@ jobs:
           find tests/expected/uninit/fnptr-guarded-dispatch -type f -name '*.kani.mir' \
             -exec cp '{}' "$output/mir/" \;
           cat "$output/compiletest.txt"
-          stdout="$output/$fixture/main.out"
+          test_output="$output/$fixture/main/main"
+          stdout="$test_output.out"
           if ! test -s "$stdout"; then
             echo "UNEXPECTED: missing output for $test_name" >&2
             exit 2
@@ -131,7 +132,7 @@ jobs:
           grep -qxF "test $test_name ... ok" "$output/compiletest.txt"
           test "$status" -eq 0
 
-          stderr="$output/$fixture/main.err"
+          stderr="$test_output.err"
           for harness in fnptr_guarded_two_targets fnptr_guarded_clean fnptr_guarded_residual_closure; do
             section "$stdout" "$output/$harness.txt" "$harness"
             grep -E "guarded dispatch admitted.*$harness" "$stderr"
