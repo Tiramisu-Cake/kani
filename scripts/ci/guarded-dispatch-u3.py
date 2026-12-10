@@ -52,6 +52,20 @@ def trace_for(out, harness):
     return decisions, loads
 
 
+def diagnostics_for(out, harness):
+    """Planner diagnostics that do not decide: dead UbChecks branches and the refusal path."""
+    root = rf"(?:[\w]+::)*{re.escape(harness)}(?![\w:])"
+    dead = re.compile(rf"dead UbChecks branch in .*, root={root}")
+    path = re.compile(rf"guarded dispatch refusal path for {root}")
+    lines = []
+    for stream in ("stdout.txt", "stderr.txt"):
+        lines.extend((out / stream).read_text(errors="replace").splitlines())
+    return {
+        "ub_checks_dead": [line.strip() for line in lines if dead.search(line)],
+        "refusal_path": [line.strip() for line in lines if path.search(line)],
+    }
+
+
 def harness_model(target, harness):
     matches = []
     for metadata in target.rglob("*.kani-metadata.json"):
@@ -144,7 +158,7 @@ def record(args):
     run_exit = int((out / "run.exit").read_text())
     summary = {
         "stage": args.phase, "kani": args.revision, "harness": harness, "run_exit": run_exit,
-        "planner": decisions, "rewritten_shim_loads": loads,
+        "planner": decisions, "rewritten_shim_loads": loads, **diagnostics_for(out, harness),
         "solver": "NOT_RUN" if args.phase == "probe" else "UNAVAILABLE",
     }
     try:

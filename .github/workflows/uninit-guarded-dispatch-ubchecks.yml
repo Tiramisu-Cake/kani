@@ -13,6 +13,11 @@ env:
   CARGO_TERM_COLOR: never
   NO_COLOR: '1'
   PARENT_SHA: 360577926de78a06aa37d456d870fce536bee606
+  B_SHA: f2c0c73522d2e05fd73e7123fa0f76070c02ea16
+  STD_SHA: ba127f03ae0e850257ffa8f280a82c53b784b289
+  CENSUS_SHA: 55837d1163e8b8e3e97dfe92a4260bc1a56ac33f
+  U3_HARNESS: slice::sort::shared::smallsort::verify::merge::sort4_contract_u64_n4
+  CENSUS_RSS_CAP_KIB: '13631488'
 
 jobs:
   ubchecks:
@@ -62,5 +67,90 @@ jobs:
         with:
           name: kani-guarded-dispatch-ubchecks-${{ github.sha }}
           path: ${{ runner.temp }}/guarded-dispatch-ubchecks
+          if-no-files-found: error
+          retention-days: 14
+
+  u3-row:
+    if: github.repository == 'Tiramisu-Cake/kani'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      U3_FLOW: ubchecks
+    steps:
+      - name: Checkout Kani package
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 24
+          persist-credentials: false
+
+      - name: Checkout pinned Std and library submodules
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: Tiramisu-Cake/verify-rust-std
+          ref: ${{ env.STD_SHA }}
+          path: u3-std
+          submodules: true
+          persist-credentials: false
+
+      - name: Checkout U3 resource tools
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: Tiramisu-Cake/verify-rust-std
+          ref: ${{ env.CENSUS_SHA }}
+          path: u3-census
+          persist-credentials: false
+          sparse-checkout: |
+            ch8-ub-census/cbmc_wrap.py
+            ch8-ub-census/census.py
+          sparse-checkout-cone-mode: false
+
+      - name: Check sources and resource tools
+        run: |
+          out="$RUNNER_TEMP/guarded-dispatch-u3"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C u3-std rev-parse HEAD)" = "$STD_SHA"
+          test "$(git -C u3-std rev-parse 'HEAD^{tree}')" = d86ab26b91860be1619448d8189dd031469f7d06
+          test "$(git -C u3-census rev-parse HEAD)" = "$CENSUS_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -z "$(git -C u3-std status --porcelain)"
+          git -C u3-std submodule status --recursive > "$out/std-submodules.txt"
+          if grep -E '^[-+U]' "$out/std-submodules.txt"; then
+            exit 2
+          fi
+          git merge-base --is-ancestor "$B_SHA" "$PARENT_SHA"
+          git merge-base --is-ancestor "$PARENT_SHA" "$GITHUB_SHA"
+          git diff --exit-code "$B_SHA" "$GITHUB_SHA" -- rust-toolchain.toml kani-dependencies Cargo.lock
+          sha256sum --check <<'SUMS'
+          b51ec03ed44d5cd4ae7e1ba796846a371001c601932ee6c094f8b89fea48e4d1  u3-census/ch8-ub-census/cbmc_wrap.py
+          889314fc30e905ee41ce6aa7ae5770553c44536079680908a387753cf830e632  u3-census/ch8-ub-census/census.py
+          SUMS
+          {
+            printf 'ref=%s\nflow=%s\n' "$GITHUB_REF" "$U3_FLOW"
+            git log -1 --format='package=%H%ntree=%T%nparent=%P'
+            git -C u3-std log -1 --format='std=%H%nstd_tree=%T'
+            sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+              .github/workflows/uninit-guarded-dispatch-ubchecks.yml \
+              scripts/ci/guarded-dispatch-u3.{sh,py} u3-std/scripts/run-kani.sh
+          } > "$out/sources.txt"
+          cat "$out/sources.txt"
+
+      - name: Setup Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Probe the U3 row on HEAD and verify an admitted row
+        run: bash scripts/ci/guarded-dispatch-u3.sh
+
+      - name: Upload U3 row evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani-guarded-dispatch-ubchecks-u3-${{ github.sha }}
+          path: ${{ runner.temp }}/guarded-dispatch-u3
           if-no-files-found: error
           retention-days: 14

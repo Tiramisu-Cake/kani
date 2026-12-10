@@ -137,6 +137,25 @@ measure() {
     rm -rf -- "$scratch"
 }
 
+if [[ ${U3_FLOW:-first-row} == ubchecks ]]; then
+    # The UbChecks rule over the PointerObject delta: probe the row on HEAD unconditionally,
+    # solve on HEAD and on B only after an admission. Run 48672046874 already measured the
+    # prototype, whose planner refused at caller_location before reaching PointerObject.
+    build_kani ubchecks "$GITHUB_SHA"
+    measure ubchecks-probe probe "$U3_HARNESS" "$GITHUB_SHA" yes
+    solve_b=no
+    if [[ $(cat "$out/ubchecks-probe/admission" 2>/dev/null || true) == admitted ]]; then
+        measure ubchecks-solve solve "$U3_HARNESS" "$GITHUB_SHA" yes
+        solve_b=yes
+    fi
+    build_kani B "$B_SHA"
+    measure B-probe probe "$U3_HARNESS" "$B_SHA" no
+    if [[ $solve_b == yes ]]; then
+        measure B-solve solve "$U3_HARNESS" "$B_SHA" no
+    fi
+    exit "$status"
+fi
+
 # The original planner is always measured before any solver work.
 build_kani prototype "$PROTO_SHA"
 measure prototype-probe probe "$U3_HARNESS" "$PROTO_SHA" yes

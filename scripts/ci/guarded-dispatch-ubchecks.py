@@ -21,7 +21,8 @@ FN_PTR_BARRIER = "calls through function pointers"
 OVERLAP = "memcpy src/dst overlap"
 ALIGNED = "`src` must be properly aligned"
 UNREACHED = ("UNSATISFIABLE", "UNREACHABLE")
-CALLER_REASON = "unmodeled intrinsic std::intrinsics::caller_location"
+# The toolchain std names the intrinsic `std::intrinsics::caller_location`.
+CALLER_REASON = "intrinsics::caller_location"
 
 # Operation, valid or violated side, and the wrapper instance whose UbChecks branch is dead.
 PAIRS = {
