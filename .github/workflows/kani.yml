@@ -12,6 +12,7 @@ on:
       - '!uninit-ci/kani-guarded-dispatch-proto-20261212'
       - '!uninit-ci/kani-guarded-dispatch-u3-first-20261211'
       - '!uninit-ci/kani-guarded-dispatch-ubchecks-20261211'
+      - '!uninit-ci/kani-guarded-dispatch-offset-20261211'
 
 env:
   RUST_BACKTRACE: 1
