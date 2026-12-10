@@ -28,19 +28,52 @@ output="$GITHUB_WORKSPACE/build/contract-model/$sha"
 sections="$output/sections"
 build="$RUNNER_TEMP/contract-model-build-$KANI_BUILD"
 mkdir -p "$sections" "$build"
+
+# Memory, pressure and the largest processes every 5 s, into the log and into `sampler.txt`, so
+# that a step stopped from outside still leaves the state before the stop in the log. `awk`
+# rather than `head` reads all of the `ps` output (no SIGPIPE under `pipefail`).
+sample() {
+  set +o errexit
+  while true; do
+    {
+      printf '%s %s\n' "$(date -u +%H:%M:%S)" "$KANI_BUILD"
+      free -m
+      printf 'memory pressure: '
+      cat /proc/pressure/memory 2>&1 | paste -sd ' '
+      df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | awk 'NR > 1 {print "disk: " $0}'
+      ps -eo pid,ppid,rss,etime,args --sort=-rss | awk 'NR <= 9 {print substr($0, 1, 200)}'
+    } 2>&1 | sed 's/^/[sampler] /' | tee -a "$output/sampler.txt"
+    sleep 5
+  done
+}
+sample &
+sampler=$!
+trap 'kill "$sampler" 2> /dev/null || true' EXIT
+
+# One test at a time: compiletest leaves `test_threads` to libtest, which takes
+# `RUST_TEST_THREADS` or else the available parallelism (`tools/compiletest/src/main.rs`,
+# `test_opts`); the perf job of `kani.yml` runs the same way. `--verbose` prints the
+# configuration, the parallelism and each command line. The output goes to the log as it comes
+# and to `compiletest.txt`; `tee` reads to the end, so under `pipefail` the status is that of
+# compiletest.
+export RUST_TEST_THREADS=1
+printf '%s build compiletest\n' "$(date -u +%H:%M:%S)"
+cargo build -p compiletest --quiet
+printf '%s run compiletest\n' "$(date -u +%H:%M:%S)"
 status=0
 cargo run -p compiletest --quiet -- --suite expected --mode expected \
   uninit/contract-model/ \
-  --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 \
-  > "$output/compiletest.txt" 2>&1 || status=$?
-cat "$output/compiletest.txt"
-printf 'contract-model %s compiletest exit=%s\n' "$KANI_BUILD" "$status"
+  --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 --verbose \
+  2>&1 | tee "$output/compiletest.txt" || status=$?
+printf '%s contract-model %s compiletest exit=%s\n' "$(date -u +%H:%M:%S)" "$KANI_BUILD" "$status"
 
 # fixture:harness:verdict recorded in the `.expected` used for this build:expected `checks`:basis.
 # `checks` is the full sorted set of the harness's properties in `<u8 as PartialOrd>::lt`
 # (`lt.N`), in `<u8 as PartialEq>::eq` (`eq.N`), and of its unsupported constructs for memory
 # initialization checks (`unsupported@<function>.N`), each with its status; `none` if there is no
-# such property. Every other property must not fail. `predicted`: not run yet. The function
+# such property. `<function>` is `harness` for the harness function itself (the property name
+# with or without a crate path), `call_mut` for an `FnMut::call_mut` shim, and otherwise the full
+# function name as Kani prints it, so that a barrier elsewhere shows up whole. Every other property must not fail. `predicted`: not run yet. The function
 # pointer fixtures differ between the builds.
 lt_fail='lt.1=FAILURE;lt.2=FAILURE'
 lt_ok='lt.1=SUCCESS;lt.2=SUCCESS'
@@ -62,26 +95,35 @@ if [[ $KANI_BUILD == diag ]]; then
     "fnptr-contract-ref:fnptr_contract_ref:FAILED:$lt_fail:predicted"
   )
 else
-  # Main stops at the first call through a function pointer, in the harness, and assumes the
-  # path away: the shim's barrier and the `eq` check of the frame are not reached. There is no
-  # `lt` check: main's points-to analysis skips calls through function pointers.
-  barrier='unsupported@call_mut.1=SUCCESS;unsupported@%s.1=FAILURE'
+  # Main stops at the first call through a function pointer, `(CMP)(..)` in the harness before
+  # `exchange`, and assumes the path away: the shim's barrier and the `eq` check of the frame are
+  # not reached. There is no `lt` check: main's points-to analysis skips calls through function
+  # pointers.
+  barrier='unsupported@call_mut.1=SUCCESS;unsupported@harness.1=FAILURE'
   fnptr=(
-    "fnptr-base:fnptr_base:FAILED:eq.1=SUCCESS;$(printf "$barrier" fnptr_base):predicted"
-    "fnptr-no-taken:fnptr_no_taken:FAILED:eq.1=SUCCESS;$(printf "$barrier" fnptr_no_taken):predicted"
-    "fnptr-split:fnptr_split:FAILED:$(printf "$barrier" fnptr_split):predicted"
-    "fnptr-contract-ref:fnptr_contract_ref:FAILED:$(printf "$barrier" fnptr_contract_ref):predicted"
+    "fnptr-base:fnptr_base:FAILED:eq.1=SUCCESS;$barrier:predicted"
+    "fnptr-no-taken:fnptr_no_taken:FAILED:eq.1=SUCCESS;$barrier:predicted"
+    "fnptr-split:fnptr_split:FAILED:$barrier:predicted"
+    "fnptr-contract-ref:fnptr_contract_ref:FAILED:$barrier:predicted"
   )
 fi
 test_out() {
   printf '%s/uninit/contract-model/%s/%s.%s\n' "$build" "$1" "$1" "$2"
 }
+# A fixture that did not run or left no output gets an empty section and the result `NONE` below,
+# so the rows of the other fixtures are still written; the check after the table fails the step.
 for entry in "${common[@]}" "${fnptr[@]}"; do
   IFS=: read -r fixture harness recorded expected_checks basis <<< "$entry"
-  grep -qF "test [expected] expected/uninit/contract-model/$fixture.rs ... " \
-    "$output/compiletest.txt" || unexpected "$fixture did not run"
-  test -s "$(test_out "$fixture" out)" || unexpected "missing output of $fixture"
-  cp "$(test_out "$fixture" out)" "$output/$fixture.out"
+  if ! grep -F "test [expected] expected/uninit/contract-model/$fixture.rs ... " \
+    "$output/compiletest.txt" > /dev/null; then
+    echo "WARNING: $fixture did not run" >&2
+  fi
+  if [[ -s "$(test_out "$fixture" out)" ]]; then
+    cp "$(test_out "$fixture" out)" "$output/$fixture.out"
+  else
+    echo "WARNING: missing output of $fixture" >&2
+    : > "$output/$fixture.out"
+  fi
   if [[ -f "$(test_out "$fixture" err)" ]]; then
     cp "$(test_out "$fixture" err)" "$output/$fixture.err"
   fi
@@ -103,7 +145,7 @@ for entry in "${common[@]}" "${fnptr[@]}"; do
   result=${result% }
   # One `key=status` line per tracked property, sorted; every other failed property goes to its
   # own file. A property is a `Check N: name` line followed by its status and description lines.
-  awk -v tracked="$output/tracked.txt" -v others="$output/others.txt" '
+  awk -v tracked="$output/tracked.txt" -v others="$output/others.txt" -v harness="$harness" '
     function finish() {
       if (name == "") return
       key = ""
@@ -115,8 +157,10 @@ for entry in "${common[@]}" "${fnptr[@]}"; do
                && description ~ /memory initialization checks across/) {
         function_name = name
         sub(/\.unsupported_construct\.[0-9]+$/, "", function_name)
-        if (function_name ~ /::call_mut$/) function_name = "call_mut"
-        else sub(/.*::/, "", function_name)
+        if (function_name == harness || substr(function_name, length(function_name) \
+            - length(harness) - 1) == "::" harness) function_name = "harness"
+        else if (function_name ~ /::call_mut$/) function_name = "call_mut"
+        else gsub(/[;=\t]/, "_", function_name)
         key = "unsupported@" function_name "." number
       }
       if (key != "") print key "=" state > tracked

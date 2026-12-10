@@ -8,6 +8,9 @@
 # pointer carry the prediction of the diagnostic build in `.expected` and that of main, the
 # unsupported construct barrier, in `.expected-main`, which replaces `.expected` in the main
 # checkout. `scripts/ci/uninit-contract-model-tests.sh` holds the full predicted property sets.
+# Attempts 1 and 2 of run 48487819670 were stopped from outside about a minute into the
+# diagnostic tests, with no output: the tests now run one at a time, their output and a memory
+# sampler stream into the log, and the runner state and the partial results are uploaded always.
 name: Uninit contract model reads
 on:
   push:
@@ -27,7 +30,7 @@ jobs:
   contract-model:
     if: github.ref == 'refs/heads/uninit-ci/kani-nobarrier-contract-model-20261212'
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash
@@ -89,11 +92,49 @@ jobs:
       # the prediction; `status.tsv` records the observed verdict next to it, `checks` the status
       # of every `lt`, `eq` and memory initialization barrier property of the harness against
       # `expected_checks`, and `other_failures` any other failed property. A departure fails the
-      # step after all rows are written.
+      # step after all rows are written. The script runs one test at a time and streams the
+      # compiletest output and a memory and process sampler into the log; a step timeout fails
+      # the step, not the job, so the later steps still run.
       - name: Contract model tests (diagnostic)
         id: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 90
         run: bash scripts/ci/uninit-contract-model-tests.sh diag
+
+      # The state of the runner after the tests of one build, also when the job was stopped from
+      # outside: memory, swap, pressure, disk, the kernel log (OOM kills) and systemd-oomd; then
+      # the outputs compiletest wrote so far, for the upload below.
+      - name: Runner state (diag)
+        if: ${{ always() }}
+        env:
+          KANI_BUILD: diag
+        run: |
+          state="$GITHUB_WORKSPACE/build/contract-model/runner/$KANI_BUILD"
+          mkdir -p "$state"
+          {
+            date -u
+            uptime
+            free -m
+            swapon --show
+            cat /proc/pressure/memory
+            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          } > "$state/resources.txt" 2>&1 || true
+          cat "$state/resources.txt"
+          sudo dmesg -T > "$state/dmesg.txt" 2>&1 || true
+          echo '--- kernel log, last 60 lines'
+          tail -n 60 "$state/dmesg.txt"
+          echo '--- OOM lines in the kernel log'
+          grep -iE 'out of memory|oom|killed process' "$state/dmesg.txt" || echo 'none'
+          sudo journalctl -u systemd-oomd --no-pager -n 50 > "$state/systemd-oomd.txt" 2>&1 || true
+          echo '--- systemd-oomd'
+          cat "$state/systemd-oomd.txt"
+          build="$RUNNER_TEMP/contract-model-build-$KANI_BUILD"
+          partial="$GITHUB_WORKSPACE/build/contract-model/partial-$KANI_BUILD"
+          mkdir -p "$partial"
+          if [[ -d "$build" ]]; then
+            find "$build" \( -name '*.out' -o -name '*.err' \) -exec cp -t "$partial" {} +
+          fi
+          ls -l "$partial"
 
       # The counterexample traces of three diagnostic fixtures, to locate the failing reads. With
       # `--output-format=old` Kani prints the output of CBMC as is and reports a placeholder verdict
@@ -102,6 +143,7 @@ jobs:
       - name: Contract model traces (diagnostic)
         id: traces
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 90
         run: |
           output="$GITHUB_WORKSPACE/build/contract-model/traces"
           mkdir -p "$output" "$RUNNER_TEMP/traces"
@@ -201,10 +243,47 @@ jobs:
       - name: Contract model tests (main)
         id: main-tests
         if: ${{ !cancelled() && steps.main-build.outcome == 'success' }}
+        timeout-minutes: 90
         run: bash scripts/ci/uninit-contract-model-tests.sh main
 
+      # The state of the runner after the tests of one build, also when the job was stopped from
+      # outside: memory, swap, pressure, disk, the kernel log (OOM kills) and systemd-oomd; then
+      # the outputs compiletest wrote so far, for the upload below.
+      - name: Runner state (main)
+        if: ${{ always() }}
+        env:
+          KANI_BUILD: main
+        run: |
+          state="$GITHUB_WORKSPACE/build/contract-model/runner/$KANI_BUILD"
+          mkdir -p "$state"
+          {
+            date -u
+            uptime
+            free -m
+            swapon --show
+            cat /proc/pressure/memory
+            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          } > "$state/resources.txt" 2>&1 || true
+          cat "$state/resources.txt"
+          sudo dmesg -T > "$state/dmesg.txt" 2>&1 || true
+          echo '--- kernel log, last 60 lines'
+          tail -n 60 "$state/dmesg.txt"
+          echo '--- OOM lines in the kernel log'
+          grep -iE 'out of memory|oom|killed process' "$state/dmesg.txt" || echo 'none'
+          sudo journalctl -u systemd-oomd --no-pager -n 50 > "$state/systemd-oomd.txt" 2>&1 || true
+          echo '--- systemd-oomd'
+          cat "$state/systemd-oomd.txt"
+          build="$RUNNER_TEMP/contract-model-build-$KANI_BUILD"
+          partial="$GITHUB_WORKSPACE/build/contract-model/partial-$KANI_BUILD"
+          mkdir -p "$partial"
+          if [[ -d "$build" ]]; then
+            find "$build" \( -name '*.out' -o -name '*.err' \) -exec cp -t "$partial" {} +
+          fi
+          ls -l "$partial"
+
+      # `always()`: partial results and the runner state also reach the artifact after a stop.
       - name: Upload results
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: contract-model
