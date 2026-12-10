@@ -157,11 +157,19 @@ pub(super) fn plan(
         rewritten: &rewritten,
         is_hook: &is_hook,
         active: HashSet::new(),
+        stack: Vec::new(),
         analysis: AnalysisBodies { root, bodies: HashMap::new(), hooks: HashSet::new() },
         ub_checks,
         ub_checks_returns: HashMap::new(),
     };
-    scope.visit(root)?;
+    if let Err(reason) = scope.visit(root) {
+        // A refusal leaves the bodies being visited on the stack, the innermost last.
+        debug!(
+            path = ?scope.stack.iter().map(|instance| instance.name()).collect::<Vec<_>>(),
+            "guarded dispatch refusal path for {}", root.name()
+        );
+        return Err(reason);
+    }
     if !scope.analysis.bodies.contains_key(&shim) {
         return Err("shim has no executable path from the harness".into());
     }
@@ -413,6 +421,8 @@ struct AnalysisScope<'a, 'tcx> {
     rewritten: &'a EffectiveBody,
     is_hook: &'a dyn Fn(Instance) -> bool,
     active: HashSet<Instance>,
+    /// The bodies being visited, in call order.
+    stack: Vec<Instance>,
     analysis: AnalysisBodies,
     /// The value that goto codegen gives `RuntimeChecks::UbChecks`.
     ub_checks: bool,
@@ -476,6 +486,7 @@ impl AnalysisScope<'_, '_> {
         }
 
         self.active.insert(instance);
+        self.stack.push(instance);
         for (index, block) in body.blocks.iter().enumerate() {
             if dead_blocks.contains(&index) {
                 continue;
@@ -514,6 +525,7 @@ impl AnalysisScope<'_, '_> {
             }
         }
         self.active.remove(&instance);
+        self.stack.pop();
         self.analysis
             .bodies
             .insert(instance, AnalysisBody { body, targets, residual, dead_blocks });
