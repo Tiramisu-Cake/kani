@@ -20,5 +20,6 @@ replaced_pad_late_read.safety_check.1\
 
 Verification failed for - plain_inner_read
 Verification failed for - contract_callee_read
+Verification failed for - asserted_callee_read
 Verification failed for - asserted_pad_late_read
-Complete - 4 successfully verified harnesses, 3 failures, 7 total.
+Complete - 4 successfully verified harnesses, 4 failures, 8 total.

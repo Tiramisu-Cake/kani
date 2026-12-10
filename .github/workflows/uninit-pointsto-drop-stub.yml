@@ -82,6 +82,7 @@ jobs:
 
           # fixture:harness:outcome recorded in `.expected`:correct outcome:basis of the record.
           # `observed`: every record was seen in run 48435200881 of this package.
+          # `predicted`: the record has not been run yet.
           cases=(
             drop-pair:call_padded_late_read:FAILED:FAILED:observed
             drop-pair:scope_drop_late_read:SUCCESSFUL:FAILED:observed
@@ -99,6 +100,7 @@ jobs:
             contract-pair:contract_inner_read:SUCCESSFUL:FAILED:observed
             contract-pair:asserted_inner_read:SUCCESSFUL:FAILED:observed
             contract-pair:contract_callee_read:FAILED:FAILED:observed
+            contract-pair:asserted_callee_read:FAILED:FAILED:predicted
             contract-pair:pad_target_check:SUCCESSFUL:SUCCESSFUL:observed
             contract-pair:asserted_pad_late_read:FAILED:FAILED:observed
             contract-pair:replaced_pad_late_read:SUCCESSFUL:FAILED:observed

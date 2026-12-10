@@ -12,11 +12,11 @@
 //! the check closure under `proof_for_contract` and for the assert closure, which runs the body
 //! when an ordinary proof calls the function.
 //!
-//! The `.expected` file records the result observed in CI run 48435200881. The correct result
-//! for each harness is stated above it; where the two differ, the test reproduces the missed
-//! check. The exception is `replaced_pad_late_read`, where the cause is the abstraction of
-//! `stub_verified`, which assumes that the function leaves a valid value, rather than the
-//! points-to analysis.
+//! The `.expected` file records the result observed in CI run 48435200881; the result of
+//! `asserted_callee_read`, added later, is predicted. The correct result for each harness is
+//! stated above it; where the two differ, the test reproduces the missed check. The exception is
+//! `replaced_pad_late_read`, where the cause is the abstraction of `stub_verified`, which assumes
+//! that the function leaves a valid value, rather than the points-to analysis.
 
 /// Writes a `(u8, u32, u64)` over a local `u128` and reads it back: UB at the read.
 fn pad_read_plain() -> u128 {
@@ -75,6 +75,15 @@ fn pad_callee_read_contract() -> u128 {
 /// (run 48435200881): FAILURE at the read inside the callee. Correct: FAILURE.
 #[kani::proof_for_contract(pad_callee_read_contract)]
 fn contract_callee_read() {
+    let _ = pad_callee_read_contract();
+}
+
+/// The same function called from an ordinary proof: the contract is asserted by default, and the
+/// body runs in the assert closure rather than the check closure. The callee is the same, so its
+/// read should be checked here too. Current, predicted (not run yet): FAILURE at the read inside
+/// the callee. Correct: FAILURE.
+#[kani::proof]
+fn asserted_callee_read() {
     let _ = pad_callee_read_contract();
 }
 
