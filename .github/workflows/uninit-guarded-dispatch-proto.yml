@@ -137,7 +137,7 @@ jobs:
             grep -E "guarded dispatch admitted.*$harness" "$stderr"
           done
           grep -E 'guarded dispatch declined.*fnptr_b_copied_reify' "$stderr"
-          grep -E 'points-to loads rewritten shim for .*fnptr_guarded_two_targets([[:space:]]|$)' "$stderr"
+          grep -E 'points-to loads rewritten shim for .*fnptr_guarded_two_targets([^[:alnum:]_]|$)' "$stderr"
           section "$stdout" "$output/fnptr_b_copied_reify.txt" fnptr_b_copied_reify
           grep -x 'VERIFICATION:- SUCCESSFUL' "$output/fnptr_b_copied_reify.txt"
           property "$output/fnptr_guarded_two_targets.txt" '[.]safety_check[.]' FAILURE "$delayed"
