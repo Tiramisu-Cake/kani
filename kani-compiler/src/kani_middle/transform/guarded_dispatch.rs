@@ -27,7 +27,7 @@ use rustc_public::{
         visit::Location,
     },
     rustc_internal,
-    ty::{Allocation, ConstantKind, GenericArgKind, MirConst, RigidTy, Ty, TyKind},
+    ty::{Allocation, ConstantKind, GenericArgKind, MirConst, RigidTy, Ty, TyKind, UintTy},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -463,7 +463,7 @@ impl AnalysisScope<'_, '_> {
                 TerminatorKind::Drop { .. } | TerminatorKind::InlineAsm { .. } => {
                     return Err(format!("opaque terminator in {}", instance.name()));
                 }
-                TerminatorKind::Call { func, args, destination, unwind, .. } => {
+                TerminatorKind::Call { func, args, unwind, .. } => {
                     if matches!(unwind, UnwindAction::Cleanup(_)) {
                         return Err(format!("cleanup call in {}", instance.name()));
                     }
@@ -487,7 +487,7 @@ impl AnalysisScope<'_, '_> {
                             format!("{func_ty:?} in {}: {reason}", instance.name())
                         })?
                     };
-                    self.visit_call(callee, args.len(), destination.ty(body.locals()).ok())?;
+                    self.visit_call(callee, args.len(), &body, &block.terminator.kind)?;
                 }
                 _ => {}
             }
@@ -501,7 +501,8 @@ impl AnalysisScope<'_, '_> {
         &mut self,
         callee: Instance,
         arg_count: usize,
-        output: Option<Ty>,
+        body: &Body,
+        call: &TerminatorKind,
     ) -> Result<(), String> {
         if callee.kind == InstanceKind::Intrinsic && crate::intrinsics::uses_kani_model(&callee) {
             return guarded_intrinsic_supported(callee)
@@ -512,7 +513,7 @@ impl AnalysisScope<'_, '_> {
             return Err(format!("foreign call {}", callee.name()));
         }
         if (self.is_hook)(callee) {
-            if !transparent_hook(self.tcx, callee, output) {
+            if !transparent_hook(self.tcx, callee, body, call) {
                 return Err(format!("opaque codegen hook {}", callee.name()));
             }
             self.analysis.hooks.insert(callee);
@@ -541,9 +542,26 @@ impl AnalysisScope<'_, '_> {
     }
 }
 
-fn transparent_hook(tcx: TyCtxt, callee: Instance, output: Option<Ty>) -> bool {
+fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
+    let TerminatorKind::Call { args, destination, target, .. } = call else { return false };
+    let output = destination.ty(body.locals()).ok();
     match KaniFunction::try_from(callee) {
         Ok(KaniFunction::Hook(KaniHook::AnyRaw)) => output.is_some_and(pointer_free_scalar),
+        Ok(KaniFunction::Hook(KaniHook::PointerObject)) => {
+            // Gotoc reads the pointer's object number and writes only the result.
+            // Restrict the no-alias transfer to the thin pointer used by
+            // same_allocation and a plain usize destination.
+            let [arg] = args.as_slice() else { return false };
+            target.is_some()
+                && destination.projection.is_empty()
+                && output.is_some_and(|ty| {
+                    matches!(ty.kind(), TyKind::RigidTy(RigidTy::Uint(UintTy::Usize)))
+                })
+                && arg.ty(body.locals()).is_ok_and(|ty| {
+                    matches!(ty.kind(), TyKind::RigidTy(RigidTy::RawPtr(pointee, Mutability::Not))
+                        if matches!(pointee.kind(), TyKind::RigidTy(RigidTy::Tuple(fields)) if fields.is_empty()))
+                })
+        }
         Ok(KaniFunction::Hook(
             KaniHook::Assert
             | KaniHook::Assume
