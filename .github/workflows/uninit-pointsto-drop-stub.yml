@@ -81,7 +81,7 @@ jobs:
           printf 'pointsto-drop-stub compiletest exit=%s\n' "$status"
 
           # fixture:harness:outcome recorded in `.expected`:correct outcome:basis of the record.
-          # `observed` was seen in the first run of this package; `predicted` was not run yet.
+          # `observed`: every record was seen in run 48435200881 of this package.
           cases=(
             drop-pair:call_padded_late_read:FAILED:FAILED:observed
             drop-pair:scope_drop_late_read:SUCCESSFUL:FAILED:observed
@@ -92,13 +92,13 @@ jobs:
             stub-pair:direct_padded_read:FAILED:FAILED:observed
             stub-pair:stub_adds_padding_read:SUCCESSFUL:FAILED:observed
             stub-pair:stub_moves_padding_read:SUCCESSFUL:FAILED:observed
-            stub-pair:adds_stub_raw_control:FAILED:FAILED:predicted
-            stub-pair:moves_stub_raw_control:FAILED:FAILED:predicted
+            stub-pair:adds_stub_raw_control:FAILED:FAILED:observed
+            stub-pair:moves_stub_raw_control:FAILED:FAILED:observed
             stub-pair:stub_removes_padding_read:SUCCESSFUL:SUCCESSFUL:observed
             contract-pair:plain_inner_read:FAILED:FAILED:observed
             contract-pair:contract_inner_read:SUCCESSFUL:FAILED:observed
-            contract-pair:asserted_inner_read:SUCCESSFUL:FAILED:predicted
-            contract-pair:contract_callee_read:FAILED:FAILED:predicted
+            contract-pair:asserted_inner_read:SUCCESSFUL:FAILED:observed
+            contract-pair:contract_callee_read:FAILED:FAILED:observed
             contract-pair:pad_target_check:SUCCESSFUL:SUCCESSFUL:observed
             contract-pair:asserted_pad_late_read:FAILED:FAILED:observed
             contract-pair:replaced_pad_late_read:SUCCESSFUL:FAILED:observed

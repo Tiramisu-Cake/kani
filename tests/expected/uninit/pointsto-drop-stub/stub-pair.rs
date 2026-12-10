@@ -8,13 +8,14 @@
 //! before stubbing, while the instrumentation and the execution use the stubbed body. A write
 //! that only the stub makes is not tracked.
 //!
-//! The `.expected` file records the observed result. The correct result for each harness is
-//! stated above it; where the two differ, the test reproduces the missed check.
+//! The `.expected` file records the result observed in CI run 48435200881. The correct result
+//! for each harness is stated above it; where the two differ, the test reproduces the missed
+//! check.
 //!
 //! The `*_raw_control` harnesses show which body ran. Each reads the first byte, which both bodies
 //! initialize with different values, and then the whole `u128` through a raw pointer, which the
 //! local pass checks without points-to information. With the stub, the assertion holds and only
-//! the raw read fails. Without it, only the assertion fails.
+//! the raw read fails. Without it, the assertion would fail and the raw read would pass.
 
 #[inline(never)]
 fn write_padded(target: *mut u128) {
@@ -76,7 +77,8 @@ fn stub_moves_padding_read() {
 }
 
 /// Control for `stub_adds_padding_read`. `write_padded` sets the first byte to 4, `write_full` to
-/// 7. Current: FAILURE of the raw read only. Correct: the same.
+/// 7. Current, observed (run 48435200881): FAILURE of the raw read only; the assertion holds, so
+/// the stub ran. Correct: the same.
 #[kani::proof]
 #[kani::stub(write_full, write_padded)]
 fn adds_stub_raw_control() {
@@ -89,7 +91,8 @@ fn adds_stub_raw_control() {
 }
 
 /// Control for `stub_moves_padding_read`. `pad_second` sets the first byte of `second` to 4,
-/// `pad_first` leaves it 0. Current: FAILURE of the raw read only. Correct: the same.
+/// `pad_first` leaves it 0. Current, observed (run 48435200881): FAILURE of the raw read only; the
+/// assertion holds, so the stub ran. Correct: the same.
 #[kani::proof]
 #[kani::stub(pad_first, pad_second)]
 fn moves_stub_raw_control() {
