@@ -8,6 +8,12 @@
 // The shape follows a swap contract whose comparator and model order may be one function: the
 // comparator is called on the array before the call, a branchless swap reads both positions, and
 // the postconditions compare copies of the pre- and post-state models with the model order.
+//
+// Unwinding bounds. The only loop of these items is the one in `frame`: three iterations, so a
+// harness that calls `frame` needs `#[kani::unwind(4)]`. The other harnesses have no loop of
+// their own; under a contract, CBMC's write-set library may loop over the two targets of the
+// `modifies` clause, which needs at most 3, and a harness without a contract needs 1. All loop
+// counts are constants, so the bound does not change the program that CBMC checks.
 
 use std::mem::ManuallyDrop;
 use std::ptr;

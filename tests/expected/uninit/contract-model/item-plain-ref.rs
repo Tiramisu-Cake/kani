@@ -10,7 +10,7 @@
 include!("auxiliary/model.rs");
 
 #[kani::proof]
-#[kani::unwind(25)]
+#[kani::unwind(1)]
 fn item_plain_ref() {
     let mut v: [u8; 3] = kani::any();
     let (a, b) = positions();

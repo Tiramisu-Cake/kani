@@ -2,10 +2,12 @@
 # Copyright Kani Contributors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 #
-# Runs the `uninit/contract-model` fixtures with one build of Kani and appends one row per harness
-# to `build/contract-model/status.tsv`; used by `.github/workflows/uninit-contract-model.yml`.
-# `diag`: the build at the head of the branch, in the workspace root. `main`: the build in
-# `$RUNNER_TEMP/kani-main`, whose fixtures use `.expected-main` where it exists.
+# Runs one group of the `uninit/contract-model` fixtures with one build of Kani and appends one row
+# per harness to `build/contract-model/status.tsv`; used by
+# `.github/workflows/uninit-contract-model.yml`, one job per build and group. `diag`: the build at
+# the head of the branch, in the workspace root. `main`: the build in `$RUNNER_TEMP/kani-main`,
+# whose fixtures use `.expected-main` where it exists. The groups split the ten fixtures with a
+# contract, about 7 to 11 minutes and 14 GiB of CBMC each in run 48498254203, into three jobs.
 set -o errexit
 set -o nounset
 set -o pipefail
@@ -14,7 +16,15 @@ unexpected() {
   echo "UNEXPECTED: $*" >&2
   exit 2
 }
-KANI_BUILD=${1:?usage: uninit-contract-model-tests.sh diag|main}
+usage='usage: uninit-contract-model-tests.sh diag|main item-a|item-b|fnptr'
+KANI_BUILD=${1:?$usage}
+GROUP=${2:?$usage}
+case "$GROUP" in
+  item-a) fixtures=(item-plain-val item-plain-ref item-base item-body-only item-split) ;;
+  item-b) fixtures=(item-contract-ref item-contract-ref-only item-frame-ordered) ;;
+  fnptr) fixtures=(fnptr-base fnptr-no-taken fnptr-split fnptr-contract-ref) ;;
+  *) unexpected "unknown group $GROUP" ;;
+esac
 case "$KANI_BUILD" in
   diag) root="$GITHUB_WORKSPACE"; sha="$DIAG_SHA" ;;
   main) root="$RUNNER_TEMP/kani-main"; sha="$MAIN_SHA"
@@ -36,7 +46,7 @@ sample() {
   set +o errexit
   while true; do
     {
-      printf '%s %s\n' "$(date -u +%H:%M:%S)" "$KANI_BUILD"
+      printf '%s %s %s\n' "$(date -u +%H:%M:%S)" "$KANI_BUILD" "$GROUP"
       free -m
       printf 'memory pressure: '
       cat /proc/pressure/memory 2>&1 | paste -sd ' '
@@ -53,19 +63,28 @@ trap 'kill "$sampler" 2> /dev/null || true' EXIT
 # One test at a time: compiletest leaves `test_threads` to libtest, which takes
 # `RUST_TEST_THREADS` or else the available parallelism (`tools/compiletest/src/main.rs`,
 # `test_opts`); the perf job of `kani.yml` runs the same way. `--verbose` prints the
-# configuration, the parallelism and each command line. The output goes to the log as it comes
-# and to `compiletest.txt`; `tee` reads to the end, so under `pipefail` the status is that of
-# compiletest.
+# configuration, the parallelism and each command line, and after each test the output of Kani;
+# libtest captures what a test prints unless `RUST_TEST_NOCAPTURE` is set (compiletest reads it,
+# `tools/compiletest/src/main.rs`, `test_opts`), so with it the output of each fixture reaches the
+# log when the fixture ends rather than never for a passing test. The output goes to the log as
+# it comes and to `compiletest.txt`; `tee` reads to the end, so under `pipefail` the status is
+# that of compiletest. One filter per fixture of the group: libtest runs the tests whose name
+# contains one of them, and `.rs` keeps `item-contract-ref` from matching `item-contract-ref-only`.
 export RUST_TEST_THREADS=1
+export RUST_TEST_NOCAPTURE=1
+filters=()
+for fixture in "${fixtures[@]}"; do
+  filters+=("uninit/contract-model/$fixture.rs")
+done
 printf '%s build compiletest\n' "$(date -u +%H:%M:%S)"
 cargo build -p compiletest --quiet
 printf '%s run compiletest\n' "$(date -u +%H:%M:%S)"
 status=0
-cargo run -p compiletest --quiet -- --suite expected --mode expected \
-  uninit/contract-model/ \
+cargo run -p compiletest --quiet -- --suite expected --mode expected "${filters[@]}" \
   --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 --verbose \
   2>&1 | tee "$output/compiletest.txt" || status=$?
-printf '%s contract-model %s compiletest exit=%s\n' "$(date -u +%H:%M:%S)" "$KANI_BUILD" "$status"
+printf '%s contract-model %s %s compiletest exit=%s\n' "$(date -u +%H:%M:%S)" "$KANI_BUILD" \
+  "$GROUP" "$status"
 
 # fixture:harness:verdict recorded in the `.expected` used for this build:expected `checks`:basis.
 # `checks` is the full sorted set of the harness's properties in `<u8 as PartialOrd>::lt`
@@ -107,12 +126,22 @@ else
     "fnptr-contract-ref:fnptr_contract_ref:FAILED:$barrier:predicted"
   )
 fi
+# The rows of this group, in the order of the group.
+selected=()
+for fixture in "${fixtures[@]}"; do
+  for entry in "${common[@]}" "${fnptr[@]}"; do
+    if [[ ${entry%%:*} == "$fixture" ]]; then
+      selected+=("$entry")
+    fi
+  done
+done
+[[ ${#selected[@]} -eq ${#fixtures[@]} ]] || unexpected "group $GROUP: ${#selected[@]} rows"
 test_out() {
   printf '%s/uninit/contract-model/%s/%s.%s\n' "$build" "$1" "$1" "$2"
 }
 # A fixture that did not run or left no output gets an empty section and the result `NONE` below,
 # so the rows of the other fixtures are still written; the check after the table fails the step.
-for entry in "${common[@]}" "${fnptr[@]}"; do
+for entry in "${selected[@]}"; do
   IFS=: read -r fixture harness recorded expected_checks basis <<< "$entry"
   if ! grep -F "test [expected] expected/uninit/contract-model/$fixture.rs ... " \
     "$output/compiletest.txt" > /dev/null; then
@@ -132,7 +161,7 @@ done
 # One section file per harness, from its `Checking harness` line to the next one.
 # Files rather than pipes: `grep -q` would stop reading early and fail the pipeline with
 # the writer's SIGPIPE under `pipefail`.
-for entry in "${common[@]}" "${fnptr[@]}"; do
+for entry in "${selected[@]}"; do
   IFS=: read -r fixture harness recorded expected_checks basis <<< "$entry"
   section="$sections/$fixture.$harness.txt"
   awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \

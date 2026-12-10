@@ -2,15 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 #
 # Reads of model copies inside function contracts under `-Z uninit-checks`, with two builds of
-# Kani in one job: the diagnostic build at the head of this branch (f40cf2a322 plus this package)
-# and upstream main 2ab619d529 from a second checkout moved to `$RUNNER_TEMP`. The fixtures
-# without a function pointer carry one prediction for both builds. The fixtures with a function
-# pointer carry the prediction of the diagnostic build in `.expected` and that of main, the
-# unsupported construct barrier, in `.expected-main`, which replaces `.expected` in the main
-# checkout. `scripts/ci/uninit-contract-model-tests.sh` holds the full predicted property sets.
-# Attempts 1 and 2 of run 48487819670 were stopped from outside about a minute into the
-# diagnostic tests, with no output: the tests now run one at a time, their output and a memory
-# sampler stream into the log, and the runner state and the partial results are uploaded always.
+# Kani: the diagnostic build at the head of this branch (f40cf2a322 plus this package) and
+# upstream main 2ab619d529 from a second checkout moved to `$RUNNER_TEMP`. The fixtures without a
+# function pointer carry one prediction for both builds. The fixtures with a function pointer
+# carry the prediction of the diagnostic build in `.expected` and that of main, the unsupported
+# construct barrier, in `.expected-main`, which replaces `.expected` in the main checkout.
+# `scripts/ci/uninit-contract-model-tests.sh` holds the full predicted property sets.
+#
+# In run 48498254203 one job ran both builds: the CBMC of every fixture with a contract reached
+# 13.7 to 14.2 GiB of the runner's 15.7 GiB within 40 s and took 7 to 11 minutes, so the
+# diagnostic tests alone took 80 minutes for eleven fixtures, and the runner was lost during the
+# traces that followed. Now each job builds one Kani and runs one group of at most four fixtures
+# with a contract, one CBMC at a time, with extra swap; the traces run in jobs of their own; every
+# job uploads its own artifact, also after a failed or stopped step.
 name: Uninit contract model reads
 on:
   push:
@@ -27,10 +31,18 @@ env:
   DIAG_SHA: f40cf2a322803c3e2e4ceadfbed1bcaa96c90569
 
 jobs:
-  contract-model:
+  # One build and one group per job: about 5 minutes of setup and build, then at most four
+  # fixtures with a contract of up to 11 minutes each.
+  tests:
+    name: tests (${{ matrix.build }}, ${{ matrix.group }})
     if: github.ref == 'refs/heads/uninit-ci/kani-nobarrier-contract-model-20261212'
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [diag, main]
+        group: [item-a, item-b, fnptr]
     defaults:
       run:
         shell: bash
@@ -67,15 +79,16 @@ jobs:
             checks_match > build/contract-model/status.tsv
           printf 'other_failures\n' >> build/contract-model/status.tsv
 
-      - name: Setup Kani dependencies
+      - name: Setup Kani dependencies (diagnostic)
         id: setup
+        if: ${{ matrix.build == 'diag' }}
         uses: ./.github/actions/setup
         with:
           os: ubuntu-24.04
 
       - name: Build Kani (diagnostic)
         id: build
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.build == 'diag' && steps.setup.outcome == 'success' }}
         run: cargo build-dev
 
       - name: Built tools identity (diagnostic)
@@ -88,106 +101,12 @@ jobs:
           cbmc --version
           sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
 
-      # One step per build, run from the root of that build's checkout. The `.expected` files hold
-      # the prediction; `status.tsv` records the observed verdict next to it, `checks` the status
-      # of every `lt`, `eq` and memory initialization barrier property of the harness against
-      # `expected_checks`, and `other_failures` any other failed property. A departure fails the
-      # step after all rows are written. The script runs one test at a time and streams the
-      # compiletest output and a memory and process sampler into the log; a step timeout fails
-      # the step, not the job, so the later steps still run.
-      - name: Contract model tests (diagnostic)
-        id: tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 90
-        run: bash scripts/ci/uninit-contract-model-tests.sh diag
-
-      # The state of the runner after the tests of one build, also when the job was stopped from
-      # outside: memory, swap, pressure, disk, the kernel log (OOM kills) and systemd-oomd; then
-      # the outputs compiletest wrote so far, for the upload below.
-      - name: Runner state (diag)
-        if: ${{ always() }}
-        env:
-          KANI_BUILD: diag
-        run: |
-          state="$GITHUB_WORKSPACE/build/contract-model/runner/$KANI_BUILD"
-          mkdir -p "$state"
-          {
-            date -u
-            uptime
-            free -m
-            swapon --show
-            cat /proc/pressure/memory
-            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
-          } > "$state/resources.txt" 2>&1 || true
-          cat "$state/resources.txt"
-          sudo dmesg -T > "$state/dmesg.txt" 2>&1 || true
-          echo '--- kernel log, last 60 lines'
-          tail -n 60 "$state/dmesg.txt"
-          echo '--- OOM lines in the kernel log'
-          grep -iE 'out of memory|oom|killed process' "$state/dmesg.txt" || echo 'none'
-          sudo journalctl -u systemd-oomd --no-pager -n 50 > "$state/systemd-oomd.txt" 2>&1 || true
-          echo '--- systemd-oomd'
-          cat "$state/systemd-oomd.txt"
-          build="$RUNNER_TEMP/contract-model-build-$KANI_BUILD"
-          partial="$GITHUB_WORKSPACE/build/contract-model/partial-$KANI_BUILD"
-          mkdir -p "$partial"
-          if [[ -d "$build" ]]; then
-            find "$build" \( -name '*.out' -o -name '*.err' \) -exec cp -t "$partial" {} +
-          fi
-          ls -l "$partial"
-
-      # The counterexample traces of three diagnostic fixtures, to locate the failing reads. With
-      # `--output-format=old` Kani prints the output of CBMC as is and reports a placeholder verdict
-      # (a timeout counts as success), so the verdict below is read from the CBMC output. All
-      # three are predicted to fail; a missing CBMC verdict or another verdict fails the step.
-      - name: Contract model traces (diagnostic)
-        id: traces
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 90
-        run: |
-          output="$GITHUB_WORKSPACE/build/contract-model/traces"
-          mkdir -p "$output" "$RUNNER_TEMP/traces"
-          cd "$RUNNER_TEMP/traces"
-          printf 'fixture\tharness\tkani\tkani_exit\tcbmc_verdict\tfailure_lines\n' \
-            > "$output/trace-status.tsv"
-          for entry in item-base:item_base item-frame-ordered:item_frame_ordered \
-            fnptr-base:fnptr_base; do
-            IFS=: read -r fixture harness <<< "$entry"
-            code=0
-            timeout 2400 kani "$GITHUB_WORKSPACE/tests/expected/uninit/contract-model/$fixture.rs" \
-              -Z uninit-checks -Z function-contracts -Z unstable-options \
-              --harness "$harness" --exact --output-format=old --cbmc-args --trace \
-              > "$output/$fixture.$harness.txt" 2>&1 || code=$?
-            sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$output/$fixture.$harness.txt" \
-              > "$output/verdict.txt"
-            verdict=$(paste -sd ' ' "$output/verdict.txt")
-            failures=$(grep -c ': FAILURE$' "$output/$fixture.$harness.txt" || true)
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "$DIAG_SHA" "$code" \
-              "${verdict:-NONE}" "$failures" >> "$output/trace-status.tsv"
-            rm -f "$output/verdict.txt"
-          done
-          cat "$output/trace-status.tsv"
-          departed=$(awk -F'\t' 'NR > 1 && $5 != "FAILED" {print $1 "." $2 "=" $5}' \
-            "$output/trace-status.tsv")
-          if [[ -n "$departed" ]]; then
-            echo "UNEXPECTED: CBMC verdict other than FAILED: $departed" >&2
-            exit 2
-          fi
-
-      # The two builds do not fit the runner's disk together; the diagnostic results are stored.
-      - name: Free the diagnostic build
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          df -h "$GITHUB_WORKSPACE"
-          rm -rf target "$RUNNER_TEMP/contract-model-build-diag" "$RUNNER_TEMP/traces"
-          df -h "$GITHUB_WORKSPACE"
-
       # `actions/checkout` only writes below the workspace; the checkout is then moved to
       # `$RUNNER_TEMP`, so that no file of the diagnostic tree, such as its `.cargo/config.toml`,
       # is an ancestor configuration of the main build.
       - name: Checkout Kani main
         id: main-checkout
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.build == 'main' }}
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ env.MAIN_SHA }}
@@ -240,19 +159,41 @@ jobs:
           cbmc --version
           sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
 
-      - name: Contract model tests (main)
-        id: main-tests
-        if: ${{ !cancelled() && steps.main-build.outcome == 'success' }}
-        timeout-minutes: 90
-        run: bash scripts/ci/uninit-contract-model-tests.sh main
+      # One CBMC peaks at about 14 GiB of the 15.7 GiB of RAM, next to 3 GiB of swap; 16 GiB more
+      # swap on the root disk keep the runner alive if a fixture needs more. A failure to add it
+      # is reported and does not stop the job.
+      - name: Add swap
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.main-build.outcome == 'success') }}
+        run: |
+          swap=/contract-model.swap
+          if sudo fallocate -l 16G "$swap" && sudo chmod 600 "$swap" \
+            && sudo mkswap "$swap" > /dev/null && sudo swapon "$swap"; then
+            echo "added $swap"
+          else
+            echo "WARNING: no swap added" >&2
+          fi
+          free -m
+          swapon --show
 
-      # The state of the runner after the tests of one build, also when the job was stopped from
-      # outside: memory, swap, pressure, disk, the kernel log (OOM kills) and systemd-oomd; then
-      # the outputs compiletest wrote so far, for the upload below.
-      - name: Runner state (main)
+      # The `.expected` files hold the prediction; `status.tsv` records the observed verdict next
+      # to it, `checks` the status of every `lt`, `eq` and memory initialization barrier property of
+      # the harness against `expected_checks`, and `other_failures` any other failed property. A
+      # departure fails the step after all rows of the group are written. The script runs one test
+      # at a time and streams the compiletest output and a memory and process sampler into the log;
+      # a step timeout fails the step, not the job, so the later steps still run.
+      - name: Contract model tests (${{ matrix.build }}, ${{ matrix.group }})
+        id: tests
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.main-build.outcome == 'success') }}
+        timeout-minutes: 75
+        run: bash scripts/ci/uninit-contract-model-tests.sh "${{ matrix.build }}" "${{ matrix.group }}"
+
+      # The state of the runner after the tests, also when the job was stopped from outside:
+      # memory, swap, pressure, disk, the kernel log (OOM kills) and systemd-oomd; then the outputs
+      # compiletest wrote so far, for the upload below. Nothing here fails the step.
+      - name: Runner state
         if: ${{ always() }}
         env:
-          KANI_BUILD: main
+          KANI_BUILD: ${{ matrix.build }}
         run: |
           state="$GITHUB_WORKSPACE/build/contract-model/runner/$KANI_BUILD"
           mkdir -p "$state"
@@ -267,25 +208,169 @@ jobs:
           cat "$state/resources.txt"
           sudo dmesg -T > "$state/dmesg.txt" 2>&1 || true
           echo '--- kernel log, last 60 lines'
-          tail -n 60 "$state/dmesg.txt"
+          tail -n 60 "$state/dmesg.txt" || true
           echo '--- OOM lines in the kernel log'
           grep -iE 'out of memory|oom|killed process' "$state/dmesg.txt" || echo 'none'
           sudo journalctl -u systemd-oomd --no-pager -n 50 > "$state/systemd-oomd.txt" 2>&1 || true
           echo '--- systemd-oomd'
-          cat "$state/systemd-oomd.txt"
+          cat "$state/systemd-oomd.txt" || true
           build="$RUNNER_TEMP/contract-model-build-$KANI_BUILD"
           partial="$GITHUB_WORKSPACE/build/contract-model/partial-$KANI_BUILD"
           mkdir -p "$partial"
           if [[ -d "$build" ]]; then
-            find "$build" \( -name '*.out' -o -name '*.err' \) -exec cp -t "$partial" {} +
+            find "$build" \( -name '*.out' -o -name '*.err' \) -exec cp -t "$partial" {} + || true
           fi
-          ls -l "$partial"
+          ls -l "$partial" || true
 
       # `always()`: partial results and the runner state also reach the artifact after a stop.
       - name: Upload results
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: contract-model
+          name: contract-model-${{ matrix.build }}-${{ matrix.group }}
+          path: build/contract-model/
+          if-no-files-found: error
+
+  # The counterexample traces of three diagnostic fixtures, to locate the failing reads, one
+  # fixture per job: a trace needs at least the memory of the test, and a lost runner then costs
+  # one trace. With `--output-format=old` Kani prints the output of CBMC as is and reports a
+  # placeholder verdict (a timeout counts as success), so the verdict below is read from the CBMC
+  # output. All three are predicted to fail; a missing CBMC verdict or another verdict fails the
+  # step.
+  traces:
+    name: trace (${{ matrix.fixture }})
+    if: github.ref == 'refs/heads/uninit-ci/kani-nobarrier-contract-model-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fixture: item-base
+            harness: item_base
+          - fixture: item-frame-ordered
+            harness: item_frame_ordered
+          - fixture: fnptr-base
+            harness: fnptr_base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          git merge-base --is-ancestor "$DIAG_SHA" HEAD
+          git diff --name-only "$DIAG_SHA" HEAD > "$RUNNER_TEMP/changed.txt"
+          if grep -vE '^(\.github/workflows/|tests/expected/uninit/contract-model/|scripts/ci/uninit-contract-model-tests\.sh$)' \
+            "$RUNNER_TEMP/changed.txt" > "$RUNNER_TEMP/other.txt"; then
+            cat "$RUNNER_TEMP/other.txt"
+            echo "UNEXPECTED: files outside the package differ from $DIAG_SHA" >&2
+            exit 2
+          fi
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum tests/expected/uninit/contract-model/${{ matrix.fixture }}.rs \
+            tests/expected/uninit/contract-model/auxiliary/*
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani (diagnostic)
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity (diagnostic)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Add swap
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          swap=/contract-model.swap
+          if sudo fallocate -l 16G "$swap" && sudo chmod 600 "$swap" \
+            && sudo mkswap "$swap" > /dev/null && sudo swapon "$swap"; then
+            echo "added $swap"
+          else
+            echo "WARNING: no swap added" >&2
+          fi
+          free -m
+          swapon --show
+
+      - name: Contract model trace (${{ matrix.fixture }})
+        id: trace
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+          HARNESS: ${{ matrix.harness }}
+        run: |
+          output="$GITHUB_WORKSPACE/build/contract-model/traces"
+          mkdir -p "$output" "$RUNNER_TEMP/traces"
+          cd "$RUNNER_TEMP/traces"
+          printf 'fixture\tharness\tkani\tkani_exit\tcbmc_verdict\tfailure_lines\n' \
+            > "$output/trace-status.tsv"
+          printf '%s trace %s start\n' "$(date -u +%H:%M:%S)" "$FIXTURE"
+          code=0
+          timeout 2400 kani "$GITHUB_WORKSPACE/tests/expected/uninit/contract-model/$FIXTURE.rs" \
+            -Z uninit-checks -Z function-contracts -Z unstable-options \
+            --harness "$HARNESS" --exact --output-format=old --cbmc-args --trace \
+            > "$output/$FIXTURE.$HARNESS.txt" 2>&1 || code=$?
+          printf '%s trace %s kani exit=%s\n' "$(date -u +%H:%M:%S)" "$FIXTURE" "$code"
+          sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$output/$FIXTURE.$HARNESS.txt" \
+            > "$output/verdict.txt"
+          verdict=$(paste -sd ' ' "$output/verdict.txt")
+          failures=$(grep -c ': FAILURE$' "$output/$FIXTURE.$HARNESS.txt" || true)
+          printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$FIXTURE" "$HARNESS" "$DIAG_SHA" "$code" \
+            "${verdict:-NONE}" "$failures" >> "$output/trace-status.tsv"
+          rm -f "$output/verdict.txt"
+          cat "$output/trace-status.tsv"
+          if [[ "$verdict" != FAILED ]]; then
+            echo "UNEXPECTED: CBMC verdict other than FAILED: ${verdict:-NONE}" >&2
+            exit 2
+          fi
+
+      - name: Runner state
+        if: ${{ always() }}
+        run: |
+          state="$GITHUB_WORKSPACE/build/contract-model/runner/trace"
+          mkdir -p "$state"
+          {
+            date -u
+            uptime
+            free -m
+            swapon --show
+            cat /proc/pressure/memory
+            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          } > "$state/resources.txt" 2>&1 || true
+          cat "$state/resources.txt"
+          sudo dmesg -T > "$state/dmesg.txt" 2>&1 || true
+          echo '--- kernel log, last 60 lines'
+          tail -n 60 "$state/dmesg.txt" || true
+          echo '--- OOM lines in the kernel log'
+          grep -iE 'out of memory|oom|killed process' "$state/dmesg.txt" || echo 'none'
+          sudo journalctl -u systemd-oomd --no-pager -n 50 > "$state/systemd-oomd.txt" 2>&1 || true
+          echo '--- systemd-oomd'
+          cat "$state/systemd-oomd.txt" || true
+
+      - name: Upload results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: contract-model-trace-${{ matrix.fixture }}
           path: build/contract-model/
           if-no-files-found: error

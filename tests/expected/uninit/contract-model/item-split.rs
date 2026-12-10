@@ -18,7 +18,7 @@ unsafe fn exchange(v: *mut u8, a: usize, b: usize) {
 }
 
 #[kani::proof_for_contract(exchange)]
-#[kani::unwind(25)]
+#[kani::unwind(3)]
 fn item_split() {
     let mut v: [u8; 3] = kani::any();
     let (a, b) = positions();
