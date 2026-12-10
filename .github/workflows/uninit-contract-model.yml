@@ -1,0 +1,195 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+#
+# Reads of model copies inside function contracts under `-Z uninit-checks`, with two builds of
+# Kani in one job: the diagnostic build at the head of this branch (f40cf2a322 plus this package)
+# and upstream main 2ab619d529 from a second checkout. The fixtures without a function pointer
+# carry one prediction for both builds. The fixtures with a function pointer carry the prediction
+# of the diagnostic build in `.expected` and that of main, the unsupported construct barrier, in
+# `.expected-main`, which replaces `.expected` in the main checkout.
+name: Uninit contract model reads
+on:
+  push:
+    branches:
+      - uninit-ci/kani-nobarrier-contract-model-20261212
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  MAIN_SHA: 2ab619d529aca4f3f24a175a4874adc0ae5b3f02
+  DIAG_SHA: f40cf2a322803c3e2e4ceadfbed1bcaa96c90569
+
+jobs:
+  contract-model:
+    if: github.ref == 'refs/heads/uninit-ci/kani-nobarrier-contract-model-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          # The package sits on the diagnostic build: only the workflows and the fixtures differ.
+          git merge-base --is-ancestor "$DIAG_SHA" HEAD
+          git diff --name-only "$DIAG_SHA" HEAD > "$RUNNER_TEMP/changed.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+          if grep -vE '^(\.github/workflows/|tests/expected/uninit/contract-model/|scripts/ci/uninit-contract-model-tests\.sh$)' \
+            "$RUNNER_TEMP/changed.txt" > "$RUNNER_TEMP/other.txt"; then
+            cat "$RUNNER_TEMP/other.txt"
+            echo "UNEXPECTED: files outside the package differ from $DIAG_SHA" >&2
+            exit 2
+          fi
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+            .github/workflows/uninit-contract-model.yml scripts/ci/uninit-contract-model-tests.sh \
+            tests/expected/uninit/contract-model/*.{rs,expected,expected-main} \
+            tests/expected/uninit/contract-model/auxiliary/*
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+          mkdir -p build/contract-model
+          printf 'fixture\tharness\tkani\tresult\trecorded\tmatch\tbasis\tchecks\n' \
+            > build/contract-model/status.tsv
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani (diagnostic)
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity (diagnostic)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      # One step per build, run from the root of that build's checkout. The `.expected` files hold
+      # the prediction; `status.tsv` records the observed verdict next to it, and `checks` lists
+      # the status of every `lt`, `eq` and unsupported construct property of the harness.
+      - name: Contract model tests (diagnostic)
+        id: tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/ci/uninit-contract-model-tests.sh diag
+
+      # The counterexample traces of three diagnostic fixtures, to locate the failing reads. With
+      # `--output-format=old` Kani prints the output of CBMC as is and reports a placeholder verdict
+      # (a timeout counts as success), so the verdict below is read from the CBMC output.
+      - name: Contract model traces (diagnostic)
+        id: traces
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$GITHUB_WORKSPACE/build/contract-model/traces"
+          mkdir -p "$output" "$RUNNER_TEMP/traces"
+          cd "$RUNNER_TEMP/traces"
+          printf 'fixture\tharness\tkani\tkani_exit\tcbmc_verdict\tfailure_lines\n' \
+            > "$output/trace-status.tsv"
+          for entry in item-base:item_base item-frame-ordered:item_frame_ordered \
+            fnptr-base:fnptr_base; do
+            IFS=: read -r fixture harness <<< "$entry"
+            code=0
+            timeout 2400 kani "$GITHUB_WORKSPACE/tests/expected/uninit/contract-model/$fixture.rs" \
+              -Z uninit-checks -Z function-contracts -Z unstable-options \
+              --harness "$harness" --exact --output-format=old --cbmc-args --trace \
+              > "$output/$fixture.$harness.txt" 2>&1 || code=$?
+            sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$output/$fixture.$harness.txt" \
+              > "$output/verdict.txt"
+            verdict=$(paste -sd ' ' "$output/verdict.txt")
+            failures=$(grep -c ': FAILURE$' "$output/$fixture.$harness.txt" || true)
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "$DIAG_SHA" "$code" \
+              "${verdict:-NONE}" "$failures" >> "$output/trace-status.tsv"
+            rm -f "$output/verdict.txt"
+          done
+          cat "$output/trace-status.tsv"
+
+      # The two builds do not fit the runner's disk together; the diagnostic results are stored.
+      - name: Free the diagnostic build
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          rm -rf target "$RUNNER_TEMP/contract-model-build-diag" "$RUNNER_TEMP/traces"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Checkout Kani main
+        id: main-checkout
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ env.MAIN_SHA }}
+          path: kani-main
+          persist-credentials: false
+
+      - name: Copy the fixtures into main
+        id: main-fixtures
+        if: ${{ !cancelled() && steps.main-checkout.outcome == 'success' }}
+        run: |
+          test "$(git -C kani-main rev-parse HEAD)" = "$MAIN_SHA"
+          target=kani-main/tests/expected/uninit/contract-model
+          test ! -e "$target"
+          cp -r tests/expected/uninit/contract-model "$target"
+          for main_expected in "$target"/*.expected-main; do
+            mv "$main_expected" "${main_expected%.expected-main}.expected"
+          done
+          sha256sum "$target"/*.{rs,expected} "$target"/auxiliary/*
+          if compgen -G "$target/*.expected-main" > /dev/null; then
+            echo "UNEXPECTED: a main prediction was not moved into place" >&2
+            exit 2
+          fi
+
+      - name: Setup Kani dependencies (main)
+        id: main-setup
+        if: ${{ !cancelled() && steps.main-fixtures.outcome == 'success' }}
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+          kani_dir: kani-main
+
+      - name: Build Kani (main)
+        id: main-build
+        if: ${{ !cancelled() && steps.main-setup.outcome == 'success' }}
+        working-directory: kani-main
+        run: cargo build-dev
+
+      - name: Built tools identity (main)
+        if: ${{ !cancelled() && steps.main-build.outcome == 'success' }}
+        working-directory: kani-main
+        run: |
+          export PATH="$PWD/scripts:$PATH"
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$PWD/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      - name: Contract model tests (main)
+        id: main-tests
+        if: ${{ !cancelled() && steps.main-build.outcome == 'success' }}
+        run: bash scripts/ci/uninit-contract-model-tests.sh main
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: contract-model
+          path: build/contract-model/
+          if-no-files-found: error

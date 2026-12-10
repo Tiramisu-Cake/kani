@@ -1,0 +1,5 @@
+PartialOrd for u8>::lt.safety_check\
+	 - Status: SUCCESS\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u8`"
+
+VERIFICATION:- SUCCESSFUL

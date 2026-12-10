@@ -1,0 +1,5 @@
+unsupported_construct\
+	 - Status: FAILURE\
+	 - Description: "Kani does not support memory initialization checks across calls through function pointers.
+
+VERIFICATION:- FAILED

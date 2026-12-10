@@ -1,0 +1,5 @@
+PartialEq for u8>::eq.safety_check\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u8`"
+
+VERIFICATION:- FAILED
