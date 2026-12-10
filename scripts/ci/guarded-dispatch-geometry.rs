@@ -21,11 +21,14 @@ fn fnptr_guarded_geometry() {
     let source = 1u8;
     let separate = 2u8;
     let src = &raw const source;
-    let dst = if kani::any() { src } else { &raw const separate };
+    let overlap: bool = kani::any();
+    let dst = if overlap { src } else { &raw const separate };
 
     // Each region is exactly one live byte. It overlaps iff both pointers
     // designate the same allocation. Check the precondition before dispatch.
     let disjoint = !kani::mem::same_allocation(src, dst);
+    // A havocked object number would also reach both outcomes below.
+    kani::assert(disjoint != overlap, "geometry matches the chosen regions");
     kani::cover!(disjoint, "geometry reaches disjoint regions");
     kani::assert(disjoint, "geometry rejects overlapping regions");
     let mut cmp: Comparator = accept;

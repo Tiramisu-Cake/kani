@@ -18,6 +18,7 @@ GEOMETRY = {
     "geometry reaches disjoint regions": "cover",
     "geometry reaches comparator after the precondition": "cover",
 }
+GEOMETRY_EXACT = "geometry matches the chosen regions"
 
 
 def require(condition, reason):
@@ -120,6 +121,11 @@ def native_evidence(scratch, outcome, geometry):
             ], message)
             # Kani encodes cover(cond) as an assertion of !cond.
             require(prop["status"] == "FAILURE", f"geometry did not distinguish {message}")
+        exact = exactly_one([
+            item for item in properties if GEOMETRY_EXACT in item["description"] and
+            re.search(r"\.assertion\.\d+$", item["property"])
+        ], GEOMETRY_EXACT)
+        require(exact["status"] == "SUCCESS", "geometry object numbers disagree with the choice")
     return {
         "native_barrier": {key: barrier[key]
                            for key in ("property", "description", "sourceLocation", "status")},
