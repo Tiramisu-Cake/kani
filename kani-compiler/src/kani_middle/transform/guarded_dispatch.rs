@@ -45,7 +45,7 @@ pub(super) fn requested() -> bool {
 pub(super) fn selected(root: Instance) -> bool {
     let name = root.name();
     std::env::var(HARNESS_ENV).is_ok_and(|selectors| {
-        selectors.split(',').any(|selector| {
+        selectors.split(',').map(str::trim).any(|selector| {
             !selector.is_empty()
                 && (name == selector
                     || name.strip_suffix(selector).is_some_and(|prefix| prefix.ends_with("::")))
@@ -156,7 +156,7 @@ pub(super) fn plan(
         rewritten: &rewritten,
         is_hook: &is_hook,
         active: HashSet::new(),
-        analysis: AnalysisBodies::default(),
+        analysis: AnalysisBodies { root, bodies: HashMap::new(), hooks: HashSet::new() },
     };
     scope.visit(root)?;
     if !scope.analysis.bodies.contains_key(&shim) {

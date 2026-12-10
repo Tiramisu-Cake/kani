@@ -59,8 +59,9 @@ pub(crate) struct AnalysisBody {
     pub residual: Option<StableLocal>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct AnalysisBodies {
+    pub root: StableInstance,
     pub bodies: HashMap<StableInstance, AnalysisBody>,
     /// Codegen hooks with no aliasing effect among tracked locations.
     pub hooks: HashSet<StableInstance>,
@@ -568,7 +569,7 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
             if input.residual.is_some() {
                 tracing::debug!(
                     target: "kani_compiler::kani_middle::transform::guarded_dispatch",
-                    callee = %callee.name(), "points-to loads rewritten shim"
+                    callee = %callee.name(), "points-to loads rewritten shim for {}", effective.root.name()
                 );
             }
             (input.body.internal_mir(self.tcx), input.targets.clone())

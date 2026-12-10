@@ -72,15 +72,12 @@ impl GlobalPass for DelayedUbPass {
         // tracked).
         let targets: HashSet<_> = instances
             .iter()
-            .filter_map(|instance| {
-                let body = if let Some(effective) = effective {
-                    effective.bodies.get(instance)?.body.as_ref().clone()
-                } else {
-                    instance_body(tcx, *instance).unwrap()
-                };
-                Some((instance, body))
-            })
-            .flat_map(|(instance, body)| {
+            .flat_map(|instance| {
+                // Keep B's seed sources outside the guarded scope, including static initializers.
+                let body = effective
+                    .and_then(|scope| scope.bodies.get(instance))
+                    .map(|input| input.body.as_ref().clone())
+                    .unwrap_or_else(|| instance_body(tcx, *instance).unwrap());
                 let mut visitor = InitialTargetVisitor::new(body.clone());
                 visitor.visit_body(&body);
                 // Convert all places into the format of aliasing graph for later comparison.

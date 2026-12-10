@@ -42,7 +42,7 @@ fn leave_slot(_slot: *mut u128) -> u8 {
     2
 }
 
-/// A clean candidate for the success and overlap controls.
+/// A clean candidate for guarded dispatch and the copied-reify B control.
 #[inline(never)]
 fn initialize_slot(slot: *mut u128) -> u8 {
     unsafe { slot.write(0x1234) };
@@ -81,6 +81,13 @@ fn fnptr_direct_baseline() {
 
 #[kani::proof]
 fn fnptr_guarded_clean() {
+    // Exercise a B-resolved indirect call in the same harness as the admitted shim.
+    let mut b_value = 0u128;
+    let b_target: Target = initialize_slot;
+    let b_copy = b_target;
+    kani::assert(b_copy(&raw mut b_value) == 3, "B target alongside guarded dispatch");
+    kani::assert(b_value == 0x1234, "B target wrote the guarded harness's separate slot");
+
     let mut value = 0u128;
     let slot = &raw mut value;
     let mut f: Target = initialize_slot;
@@ -105,7 +112,7 @@ fn fnptr_guarded_residual_closure() {
 }
 
 #[kani::proof]
-fn fnptr_guarded_overlap_b_copy() {
+fn fnptr_b_copied_reify() {
     let mut value = 0u128;
     let slot = &raw mut value;
     let source: Target = initialize_slot;
