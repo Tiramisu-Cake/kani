@@ -20,8 +20,8 @@ use rustc_middle::ty::{List, TyCtxt, TypingEnv};
 use rustc_public::{
     mir::{
         BasicBlock, BasicBlockIdx, BinOp, Body, CastKind, ConstOperand, Local, MirVisitor,
-        Mutability, Operand, Place, PointerCoercion, ProjectionElem, Rvalue, SwitchTargets,
-        Terminator, TerminatorKind, UnwindAction, WithRetag,
+        Mutability, Operand, Place, PointerCoercion, ProjectionElem, RuntimeChecks, Rvalue,
+        StatementKind, SwitchTargets, Terminator, TerminatorKind, UnwindAction, WithRetag,
         alloc::{AllocId, GlobalAlloc},
         mono::{Instance, InstanceKind, MonoItem},
         visit::Location,
@@ -83,6 +83,7 @@ pub(super) fn plan(
     items: &[MonoItem],
     effective: &HashMap<Instance, EffectiveBody>,
     is_hook: impl Fn(Instance) -> bool,
+    ub_checks: bool,
 ) -> Result<GuardedDispatch, String> {
     if !KaniAttributes::for_instance(tcx, root).interpret_stub_verified_attribute().is_empty() {
         return Err("verified stubs".into());
@@ -157,6 +158,8 @@ pub(super) fn plan(
         is_hook: &is_hook,
         active: HashSet::new(),
         analysis: AnalysisBodies { root, bodies: HashMap::new(), hooks: HashSet::new() },
+        ub_checks,
+        ub_checks_returns: HashMap::new(),
     };
     scope.visit(root)?;
     if !scope.analysis.bodies.contains_key(&shim) {
@@ -411,6 +414,11 @@ struct AnalysisScope<'a, 'tcx> {
     is_hook: &'a dyn Fn(Instance) -> bool,
     active: HashSet<Instance>,
     analysis: AnalysisBodies,
+    /// The value that goto codegen gives `RuntimeChecks::UbChecks`.
+    ub_checks: bool,
+    /// Whether a function returns exactly the value of the UB checks, once checked. A function
+    /// that is still being checked counts as not returning it.
+    ub_checks_returns: HashMap<Instance, bool>,
 }
 
 impl AnalysisScope<'_, '_> {
@@ -457,8 +465,21 @@ impl AnalysisScope<'_, '_> {
             });
         }
 
+        let dead_blocks = self.dead_blocks(&body);
+        if !dead_blocks.is_empty() {
+            let mut blocks: Vec<_> = dead_blocks.iter().copied().collect();
+            blocks.sort_unstable();
+            debug!(
+                root = %self.analysis.root.name(), ?blocks,
+                "dead UbChecks branch in {}", instance.name()
+            );
+        }
+
         self.active.insert(instance);
-        for block in &body.blocks {
+        for (index, block) in body.blocks.iter().enumerate() {
+            if dead_blocks.contains(&index) {
+                continue;
+            }
             match &block.terminator.kind {
                 TerminatorKind::Drop { .. } | TerminatorKind::InlineAsm { .. } => {
                     return Err(format!("opaque terminator in {}", instance.name()));
@@ -493,8 +514,107 @@ impl AnalysisScope<'_, '_> {
             }
         }
         self.active.remove(&instance);
-        self.analysis.bodies.insert(instance, AnalysisBody { body, targets, residual });
+        self.analysis
+            .bodies
+            .insert(instance, AnalysisBody { body, targets, residual, dead_blocks });
         Ok(())
+    }
+
+    /// The blocks of `body` that goto codegen never executes because only a switch on the UB
+    /// checks leads to them, through an edge for a value other than `UB_CHECKS` in goto codegen
+    /// (`codegen_cprover_gotoc::codegen::UB_CHECKS`). The switch operand must be
+    /// `RuntimeChecks::UbChecks`, or a local that only ever holds it: copied from it, or returned
+    /// by a function that returns exactly it. Any other condition, such as an unlowered
+    /// `ub_checks()` call or a combination with another condition, keeps every edge. Blocks that
+    /// no edge reaches keep their ordinary treatment.
+    fn dead_blocks(&mut self, body: &Body) -> HashSet<BasicBlockIdx> {
+        let definitions = Definitions::new(body);
+        let mut taken = HashMap::new();
+        for (index, block) in body.blocks.iter().enumerate() {
+            if let TerminatorKind::SwitchInt { discr, targets } = &block.terminator.kind
+                && self.holds_ub_checks(body, &definitions, discr, &mut vec![])
+            {
+                taken.insert(index, switch_target(targets, self.ub_checks.into()));
+            }
+        }
+        if taken.is_empty() {
+            return HashSet::new();
+        }
+        let all = reachable(body, |_| None);
+        let live = reachable(body, |block| taken.get(&block).copied());
+        all.difference(&live).copied().collect()
+    }
+
+    /// Whether `operand` always evaluates to the UB checks. `visiting` holds the locals whose
+    /// value is being checked, so that a cycle of copies does not count.
+    fn holds_ub_checks(
+        &mut self,
+        body: &Body,
+        definitions: &Definitions,
+        operand: &Operand,
+        visiting: &mut Vec<Local>,
+    ) -> bool {
+        let local = match operand {
+            Operand::RuntimeChecks(RuntimeChecks::UbChecks) => return true,
+            Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => {
+                place.local
+            }
+            Operand::RuntimeChecks(
+                RuntimeChecks::ContractChecks | RuntimeChecks::OverflowChecks,
+            )
+            | Operand::Copy(_)
+            | Operand::Move(_)
+            | Operand::Constant(_) => return false,
+        };
+        let Some(assignments) = &definitions.locals[local] else { return false };
+        if assignments.is_empty() || visiting.contains(&local) {
+            return false;
+        }
+        visiting.push(local);
+        let holds = assignments.iter().all(|assignment| match assignment {
+            Definition::Use(operand) => self.holds_ub_checks(body, definitions, operand, visiting),
+            Definition::Call(func) => func
+                .ty(body.locals())
+                .ok()
+                .filter(|func_ty| !func_ty.kind().is_fn_ptr())
+                .and_then(|func_ty| resolve_callee(self.tcx, func_ty).ok())
+                .is_some_and(|callee| self.returns_ub_checks(callee)),
+            Definition::Other => false,
+        });
+        visiting.pop();
+        holds
+    }
+
+    /// Whether every return of `instance` in goto returns the UB checks. Its effective body is
+    /// the one that codegen instruments, and no hook replaces its calls.
+    fn returns_ub_checks(&mut self, instance: Instance) -> bool {
+        if let Some(returns) = self.ub_checks_returns.get(&instance) {
+            return *returns;
+        }
+        self.ub_checks_returns.insert(instance, false);
+        let effective = self.effective;
+        let returns = match effective.get(&instance) {
+            Some(input)
+                if instance.kind == InstanceKind::Item
+                    && !instance.is_foreign_item()
+                    && !(self.is_hook)(instance)
+                    && !has_replaced_target(self.tcx, instance)
+                    && input.source == instance
+                    && !input.loop_contract =>
+            {
+                let body = input.body.clone();
+                let definitions = Definitions::new(&body);
+                self.holds_ub_checks(
+                    &body,
+                    &definitions,
+                    &Operand::Move(Place::from(0)),
+                    &mut vec![],
+                )
+            }
+            _ => false,
+        };
+        self.ub_checks_returns.insert(instance, returns);
+        returns
     }
 
     fn visit_call(
@@ -592,5 +712,126 @@ fn pointer_free_scalar(ty: Ty) -> bool {
         Some(RigidTy::Array(element, _)) => pointer_free_scalar(*element),
         Some(RigidTy::Tuple(elements)) => elements.iter().copied().all(pointer_free_scalar),
         _ => false,
+    }
+}
+
+/// The edge that a switch takes for `value`, as goto codegen lowers it.
+fn switch_target(targets: &SwitchTargets, value: u128) -> BasicBlockIdx {
+    targets
+        .branches()
+        .find(|(case, _)| *case == value)
+        .map_or_else(|| targets.otherwise(), |(_, target)| target)
+}
+
+/// The blocks reachable from the entry block. `taken` gives the only successor of a block whose
+/// switch takes a known edge.
+fn reachable(
+    body: &Body,
+    taken: impl Fn(BasicBlockIdx) -> Option<BasicBlockIdx>,
+) -> HashSet<BasicBlockIdx> {
+    let mut visited = HashSet::new();
+    let mut pending = vec![0];
+    while let Some(block) = pending.pop() {
+        if visited.insert(block) {
+            match taken(block) {
+                Some(target) => pending.push(target),
+                None => pending.extend(body.blocks[block].terminator.successors()),
+            }
+        }
+    }
+    visited
+}
+
+/// How a local gets a value.
+enum Definition<'a> {
+    /// A whole assignment of this operand.
+    Use(&'a Operand),
+    /// The result of a direct call through this operand.
+    Call(&'a Operand),
+    /// Any other whole assignment.
+    Other,
+}
+
+/// The definitions of each local of a body, or `None` for a local that may get its value in any
+/// other way: an argument, a local written in part, through a pointer, or by a callee that it is
+/// moved into, and a local whose address is taken. A use of a local in MIR reads a value that
+/// one of its definitions wrote.
+struct Definitions<'a> {
+    locals: Vec<Option<Vec<Definition<'a>>>>,
+}
+
+impl<'a> Definitions<'a> {
+    fn new(body: &'a Body) -> Self {
+        let arg_count = body.arg_locals().len();
+        let mut locals: Vec<_> = (0..body.locals().len())
+            .map(|local| (local == 0 || local > arg_count).then(Vec::new))
+            .collect();
+        let mut whole = Vec::new();
+        let mut unknown = |local: Local| locals[local] = None;
+        for block in &body.blocks {
+            for statement in &block.statements {
+                match &statement.kind {
+                    StatementKind::Assign(place, rvalue) => {
+                        if place.projection.is_empty() {
+                            let definition = match rvalue {
+                                Rvalue::Use(operand, _) => Definition::Use(operand),
+                                _ => Definition::Other,
+                            };
+                            whole.push((place.local, definition));
+                        } else {
+                            unknown(place.local);
+                        }
+                        if let Rvalue::Ref(_, _, borrowed) | Rvalue::AddressOf(_, borrowed) = rvalue
+                        {
+                            unknown(borrowed.local);
+                        }
+                    }
+                    StatementKind::SetDiscriminant { place, .. } => unknown(place.local),
+                    StatementKind::FakeRead(..)
+                    | StatementKind::StorageLive(..)
+                    | StatementKind::StorageDead(..)
+                    | StatementKind::PlaceMention(..)
+                    | StatementKind::AscribeUserType { .. }
+                    | StatementKind::Coverage(..)
+                    | StatementKind::Intrinsic(..)
+                    | StatementKind::ConstEvalCounter
+                    | StatementKind::Nop => {}
+                }
+            }
+            match &block.terminator.kind {
+                TerminatorKind::Call { func, args, destination, .. } => {
+                    if destination.projection.is_empty() {
+                        whole.push((destination.local, Definition::Call(func)));
+                    } else {
+                        unknown(destination.local);
+                    }
+                    // The callee may reuse the memory of an argument that is moved into it.
+                    for arg in args {
+                        if let Operand::Move(place) = arg {
+                            unknown(place.local);
+                        }
+                    }
+                }
+                TerminatorKind::Drop { place, .. } => unknown(place.local),
+                TerminatorKind::InlineAsm { operands, .. } => {
+                    for place in operands.iter().filter_map(|operand| operand.out_place.as_ref()) {
+                        unknown(place.local);
+                    }
+                }
+                TerminatorKind::Goto { .. }
+                | TerminatorKind::SwitchInt { .. }
+                | TerminatorKind::Resume
+                | TerminatorKind::Abort
+                | TerminatorKind::Return
+                | TerminatorKind::Unreachable
+                | TerminatorKind::Assert { .. } => {}
+            }
+        }
+        for (local, definition) in whole {
+            if let Some(definitions) = &mut locals[local] {
+                definitions.push(definition);
+            }
+        }
+        Definitions { locals }
     }
 }

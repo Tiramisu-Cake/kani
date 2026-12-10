@@ -285,15 +285,18 @@ impl BodyTransformation {
     }
 
     /// Install a harness-local plan after the first reachability pass populated effective MIR.
+    /// `ub_checks` is the value that the calling backend's codegen gives
+    /// `RuntimeChecks::UbChecks`.
     pub(crate) fn prepare_guarded_dispatch(
         &mut self,
         tcx: TyCtxt,
         root: Instance,
         items: &[MonoItem],
         is_hook: impl Fn(Instance) -> bool,
+        ub_checks: bool,
     ) -> bool {
         let Some(bodies) = &self.before_checks else { return false };
-        let plan = match guarded_dispatch::plan(tcx, root, items, bodies, is_hook) {
+        let plan = match guarded_dispatch::plan(tcx, root, items, bodies, is_hook, ub_checks) {
             Ok(plan) => plan,
             Err(reason) => {
                 tracing::debug!(

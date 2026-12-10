@@ -105,9 +105,13 @@ impl GotocCodegenBackend {
             && transformer.guarded_dispatch_selected(*root)
         {
             let hooks = super::overrides::fn_hooks();
-            if transformer.prepare_guarded_dispatch(tcx, *root, &items, |instance| {
-                hooks.hook_applies(tcx, instance).is_some()
-            }) {
+            if transformer.prepare_guarded_dispatch(
+                tcx,
+                *root,
+                &items,
+                |instance| hooks.hook_applies(tcx, instance).is_some(),
+                super::codegen::UB_CHECKS,
+            ) {
                 (items, call_graph) = with_timer(
                     || collect_reachable_items(tcx, transformer, starting_items),
                     "codegen reachability analysis after guarded dispatch",

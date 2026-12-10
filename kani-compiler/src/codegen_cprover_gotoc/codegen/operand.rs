@@ -20,6 +20,12 @@ use rustc_public::{CrateDef, CrateItem};
 use rustc_span::Span as SpanInternal;
 use tracing::{debug, trace};
 
+/// The value goto codegen gives `Operand::RuntimeChecks(RuntimeChecks::UbChecks)`.
+///
+/// Guarded dispatch reads this value to skip the edges of a switch on the UB checks that goto
+/// never takes, so the operand must keep using it.
+pub(crate) const UB_CHECKS: bool = false;
+
 #[derive(Clone, Debug)]
 enum AllocData<'a> {
     /// The data is represented as a slice of optional bytes, where None represents uninitialized
@@ -64,9 +70,8 @@ impl<'tcx, 'r> GotocCtx<'tcx, 'r> {
             Operand::RuntimeChecks(RuntimeChecks::OverflowChecks) => {
                 Expr::c_bool_constant(self.tcx.sess.overflow_checks())
             }
-            Operand::RuntimeChecks(RuntimeChecks::UbChecks | RuntimeChecks::ContractChecks) => {
-                Expr::c_false()
-            }
+            Operand::RuntimeChecks(RuntimeChecks::UbChecks) => Expr::c_bool_constant(UB_CHECKS),
+            Operand::RuntimeChecks(RuntimeChecks::ContractChecks) => Expr::c_false(),
         }
     }
 

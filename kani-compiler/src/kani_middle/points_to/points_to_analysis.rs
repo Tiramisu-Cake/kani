@@ -57,6 +57,9 @@ pub(crate) struct AnalysisBody {
     pub body: Rc<StableBody>,
     pub targets: FnPtrTargets,
     pub residual: Option<StableLocal>,
+    /// Blocks that goto codegen never executes: only a switch edge that the UB checks never take
+    /// reaches them. The analysis skips their calls, whose callees may lie outside the scope.
+    pub dead_blocks: HashSet<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -94,6 +97,8 @@ struct PointsToAnalysis<'a, 'tcx> {
     ctor_bodies: &'a CtorBodies<'tcx>,
     effective: Option<&'a AnalysisBodies>,
     residual: Option<StableLocal>,
+    /// The blocks of `body` whose calls have no effect (see `AnalysisBody::dead_blocks`).
+    dead_blocks: Option<&'a HashSet<usize>>,
     instance: Instance<'tcx>,
     body: &'a Body<'tcx>,
     /// The targets of calls through function pointers in `body` that the instrumentation may
@@ -154,14 +159,16 @@ impl<'a, 'tcx> PointsToAnalysis<'a, 'tcx> {
         context: RunContext<'a, 'tcx>,
     ) -> PointsToGraph<'tcx> {
         let RunContext { tcx, call_graph, active_calls, ctor_bodies, effective } = context;
-        let residual =
-            effective.and_then(|scope| scope.bodies[&rustc_internal::stable(instance)].residual);
+        let scope_body = effective.map(|scope| &scope.bodies[&rustc_internal::stable(instance)]);
+        let residual = scope_body.and_then(|input| input.residual);
+        let dead_blocks = scope_body.map(|input| &input.dead_blocks);
         active_calls.borrow_mut().insert(instance);
         let analysis = Self {
             active_calls,
             ctor_bodies,
             effective,
             residual,
+            dead_blocks,
             body,
             fn_ptr_targets,
             tcx,
@@ -267,6 +274,9 @@ impl<'tcx> Analysis<'tcx> for PointsToAnalysis<'_, 'tcx> {
         location: Location,
     ) {
         if let TerminatorKind::Call { func, args, destination, .. } = &terminator.kind {
+            if self.dead_blocks.is_some_and(|dead| dead.contains(&location.block.as_usize())) {
+                return;
+            }
             if let Operand::Copy(place) | Operand::Move(place) = func
                 && place.projection.is_empty()
                 && Some(place.local.as_usize()) == self.residual

@@ -25,5 +25,6 @@ pub(super) mod typ;
 
 pub use assert::PropertyClass;
 pub use block::bb_label;
+pub(crate) use operand::UB_CHECKS;
 pub use span::disabled_check_pragmas;
 pub use typ::TypeExt;
