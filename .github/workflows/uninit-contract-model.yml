@@ -10,7 +10,7 @@
 # `scripts/ci/uninit-contract-model-tests.sh` holds the full predicted property sets.
 #
 # In run 48498254203 one job ran both builds: the CBMC of every fixture with a contract reached
-# 13.7 to 14.2 GiB of the runner's 15.7 GiB within 40 s and took 7 to 11 minutes, so the
+# 14 068 to 14 541 MiB of the runner's 15 701 MiB within 40 s and took 7 to 11 minutes, so the
 # diagnostic tests alone took 80 minutes for eleven fixtures, and the runner was lost during the
 # traces that followed. Now each job builds one Kani and runs one group of at most four fixtures
 # with a contract, one CBMC at a time, with extra swap; the traces run in jobs of their own; every
@@ -159,9 +159,9 @@ jobs:
           cbmc --version
           sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
 
-      # One CBMC peaks at about 14 GiB of the 15.7 GiB of RAM, next to 3 GiB of swap; 16 GiB more
-      # swap on the root disk keep the runner alive if a fixture needs more. A failure to add it
-      # is reported and does not stop the job.
+      # One CBMC peaks at up to 14 541 MiB of the 15 701 MiB of RAM, next to 3 GiB of swap; 16 GiB
+      # more swap on the root disk keep the runner alive if a fixture needs more. A failure to add
+      # it is reported and does not stop the job.
       - name: Add swap
         if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.main-build.outcome == 'success') }}
         run: |

@@ -7,7 +7,7 @@
 # `.github/workflows/uninit-contract-model.yml`, one job per build and group. `diag`: the build at
 # the head of the branch, in the workspace root. `main`: the build in `$RUNNER_TEMP/kani-main`,
 # whose fixtures use `.expected-main` where it exists. The groups split the ten fixtures with a
-# contract, about 7 to 11 minutes and 14 GiB of CBMC each in run 48498254203, into three jobs.
+# contract, 7 to 11 minutes and about 14 000 MiB of CBMC each in run 48498254203, into three jobs.
 set -o errexit
 set -o nounset
 set -o pipefail
