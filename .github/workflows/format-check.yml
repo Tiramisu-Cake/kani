@@ -11,6 +11,7 @@ on:
     # We don't want to re-trigger this workflow when tagging an existing commit.
     branches:
       - '**'
+      - '!uninit-ci/kani-stub-verified-init-mre-20261211'
 
 jobs:
   format-check:

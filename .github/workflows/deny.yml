@@ -14,6 +14,7 @@ on:
     # Run on changes to branches but not tags.
     branches:
       - '**'
+      - '!uninit-ci/kani-stub-verified-init-mre-20261211'
 
 jobs:
   audit:

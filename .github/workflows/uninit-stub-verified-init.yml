@@ -1,0 +1,143 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit stub_verified init repro
+on:
+  push:
+    branches:
+      - uninit-ci/kani-stub-verified-init-mre-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  RUST_TEST_THREADS: '1'
+
+jobs:
+  repro:
+    if: github.ref == 'refs/heads/uninit-ci/kani-stub-verified-init-mre-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+            .github/workflows/uninit-stub-verified-init.yml \
+            tests/expected/uninit/stub-verified-init/*
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      # The example of the issue draft, byte for byte after the license and flags header, with the
+      # flags of the command in the draft.
+      - name: stub_verified initialization example
+        id: repro
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          output="$GITHUB_WORKSPACE/build/stub-verified-init"
+          sections="$output/sections"
+          build="$RUNNER_TEMP/stub-verified-init-build"
+          mkdir -p "$sections" "$build"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected \
+            uninit/stub-verified-init/ \
+            --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'stub-verified-init compiletest exit=%s\n' "$status"
+
+          # fixture:harness:outcome recorded in `.expected`:basis of the record.
+          # `observed`: the same harness, under another name, was seen in CI run 48463371160 of the
+          # points-to repro package. `predicted`: not run yet.
+          cases=(
+            stub_verified_init:original_late_read:FAILED:observed
+            stub_verified_init:replaced_late_read:SUCCESSFUL:observed
+            stub_verified_init:check_write_padded:SUCCESSFUL:observed
+            stub_verified_init:replaced_value_is_arbitrary:SUCCESSFUL:predicted
+            stub_verified_init:check_then_read:FAILED:predicted
+          )
+          fixture=stub_verified_init
+          test_out() {
+            printf '%s/uninit/stub-verified-init/%s/%s.%s\n' "$build" "$1" "$1" "$2"
+          }
+          grep -qF "test [expected] expected/uninit/stub-verified-init/$fixture.rs ... " \
+            "$output/compiletest.txt" || unexpected "$fixture did not run"
+          test -s "$(test_out "$fixture" out)" || unexpected "missing output of $fixture"
+          cp "$(test_out "$fixture" out)" "$output/$fixture.out"
+          if [[ -f "$(test_out "$fixture" err)" ]]; then
+            cp "$(test_out "$fixture" err)" "$output/$fixture.err"
+          fi
+
+          # Write the full output of each harness, from its `Checking harness` line to the next
+          # one, to its own section file. Files rather than pipes: `grep -q` would stop reading
+          # early and fail the pipeline with the writer's SIGPIPE under `pipefail`.
+          printf 'fixture\tharness\tresult\trecorded\tmatch\tbasis\tfailed_checks\n' \
+            > "$output/status.tsv"
+          for entry in "${cases[@]}"; do
+            IFS=: read -r fixture harness recorded basis <<< "$entry"
+            section="$sections/$fixture.$harness.txt"
+            awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
+              "$output/$fixture.out" > "$section"
+            printf '::group::%s %s\n' "$fixture" "$harness"
+            cat "$section"
+            printf '::endgroup::\n'
+            sed -nE 's/^VERIFICATION:- (SUCCESSFUL|FAILED)$/\1/p' "$section" > "$output/result.txt"
+            result=$(tr '\n' ' ' < "$output/result.txt")
+            result=${result% }
+            sed -n 's/^Failed Checks: //p' "$section" > "$output/failed.txt"
+            failed=$(paste -sd ';' "$output/failed.txt")
+            if [[ "$result" == "$recorded" ]]; then match=yes; else match=no; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "${result:-NONE}" \
+              "$recorded" "$match" "$basis" "$failed" >> "$output/status.tsv"
+          done
+          cat "$output/status.tsv"
+
+          missing=$(awk -F'\t' 'NR > 1 && $3 != "SUCCESSFUL" && $3 != "FAILED" {print $1 "." $2}' \
+            "$output/status.tsv")
+          [[ -z "$missing" ]] || unexpected "harnesses without a single verification result: $missing"
+          exit "$status"
+
+      - name: Upload sections
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stub-verified-init
+          path: build/stub-verified-init/
+          if-no-files-found: warn
