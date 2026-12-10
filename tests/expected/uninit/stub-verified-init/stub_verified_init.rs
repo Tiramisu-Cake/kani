@@ -1,6 +1,6 @@
 // Copyright Kani Contributors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
-// kani-flags: -Z uninit-checks -Z function-contracts -Z mem-predicates
+// kani-flags: -Z uninit-checks -Z function-contracts -Z stubbing -Z mem-predicates
 
 #[kani::modifies(target)]
 fn write_padded(target: &mut u128) {
