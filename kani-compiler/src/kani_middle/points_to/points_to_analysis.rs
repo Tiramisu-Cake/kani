@@ -69,6 +69,10 @@ pub(crate) struct AnalysisBodies {
     /// Callees with no aliasing effect among tracked locations: codegen hooks, and empty drop
     /// glue that codegen replaces with a jump.
     pub hooks: HashSet<StableInstance>,
+    /// Drop glue whose `Drop` terminators the analysis treats as a call of the glue with a
+    /// pointer to the dropped place, as codegen lowers them. Each one is in `bodies`. The
+    /// analysis without guarded dispatch skips every `Drop` terminator.
+    pub drops: HashSet<StableInstance>,
 }
 
 /// A callee's body converted to internal MIR, with the proven targets of its calls through
@@ -274,6 +278,17 @@ impl<'tcx> Analysis<'tcx> for PointsToAnalysis<'_, 'tcx> {
         terminator: &Terminator<'tcx>,
         location: Location,
     ) {
+        if let TerminatorKind::Drop { place, .. } = &terminator.kind
+            && let Some(scope) = self.effective
+            && !self.dead_blocks.is_some_and(|dead| dead.contains(&location.block.as_usize()))
+        {
+            let ty = rustc_internal::stable(place.ty(self.body, self.tcx).ty);
+            let glue = StableInstance::resolve_drop_in_place(ty);
+            if scope.drops.contains(&glue) {
+                self.apply_drop_glue_effect(state, glue, *place, terminator);
+            }
+            return;
+        }
         if let TerminatorKind::Call { func, args, destination, .. } = &terminator.kind {
             if self.dead_blocks.is_some_and(|dead| dead.contains(&location.block.as_usize())) {
                 return;
@@ -595,6 +610,50 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
             self.ctor_bodies.borrow_mut().insert(callee, body.clone());
         }
         Some(body)
+    }
+
+    /// Update the analysis state for a `Drop` of `place` whose drop glue `glue` guarded dispatch
+    /// admitted (see `AnalysisBodies::drops`): codegen calls the glue with a pointer to `place`.
+    fn apply_drop_glue_effect(
+        &self,
+        state: &mut PointsToGraph<'tcx>,
+        glue: StableInstance,
+        place: Place<'tcx>,
+        terminator: &Terminator<'tcx>,
+    ) {
+        let instance = rustc_internal::internal(self.tcx, glue);
+        let Some((body, fn_ptr_targets)) = self.callee_internal_body(glue, instance) else {
+            self.tcx.dcx().span_fatal(terminator.source_info.span, bodyless_call_reason(glue));
+        };
+        if self.active_calls.borrow().contains(&instance) {
+            self.tcx.dcx().span_err(
+                terminator.source_info.span,
+                "Kani does not support memory initialization checks across recursive calls.",
+            );
+            self.tcx.dcx().abort_if_errors();
+        }
+        // The glue's only parameter points to the dropped place.
+        let pointee = state.resolve_place(place, self.instance);
+        let mut initial_graph = state.transitive_closure(pointee.clone());
+        let parameter = HashSet::from([MemLoc::new_stack_allocation(
+            instance,
+            Place { local: 1usize.into(), projection: List::empty() },
+        )]);
+        initial_graph.extend(&parameter, &pointee);
+        let new_result = PointsToAnalysis::run(
+            &body,
+            &fn_ptr_targets,
+            instance,
+            initial_graph,
+            RunContext {
+                tcx: self.tcx,
+                call_graph: self.call_graph,
+                active_calls: self.active_calls,
+                ctor_bodies: self.ctor_bodies,
+                effective: self.effective,
+            },
+        );
+        state.join(&new_result);
     }
 
     /// Update the analysis state according to the regular function call.

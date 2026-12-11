@@ -27,7 +27,9 @@ use rustc_public::{
         visit::Location,
     },
     rustc_internal,
-    ty::{Allocation, ConstantKind, GenericArgKind, MirConst, RigidTy, Ty, TyKind, UintTy},
+    ty::{
+        AdtKind, Allocation, ConstantKind, GenericArgKind, MirConst, RigidTy, Ty, TyKind, UintTy,
+    },
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -165,7 +167,12 @@ pub(super) fn plan(
         is_hook: &is_hook,
         active: HashSet::new(),
         stack: Vec::new(),
-        analysis: AnalysisBodies { root, bodies: HashMap::new(), hooks: HashSet::new() },
+        analysis: AnalysisBodies {
+            root,
+            bodies: HashMap::new(),
+            hooks: HashSet::new(),
+            drops: HashSet::new(),
+        },
         ub_checks,
         ub_checks_returns: HashMap::new(),
         census: census_requested().then(Vec::new),
@@ -547,6 +554,14 @@ impl AnalysisScope<'_, '_> {
                             root = %self.analysis.root.name(), ?ty,
                             "empty drop glue in {}", instance.name()
                         );
+                    } else if let Some(glue) = drop_impl_glue(place, ty, unwind) {
+                        // Points-to treats this drop as a call (`AnalysisBodies::drops`).
+                        debug!(
+                            root = %self.analysis.root.name(), ?ty, glue = %glue.name(),
+                            "drop impl glue in {}", instance.name()
+                        );
+                        self.analysis.drops.insert(glue);
+                        self.visit(glue)?;
                     } else {
                         self.refuse(format!(
                             "opaque terminator in {}: drop of {ty:?}",
@@ -810,6 +825,30 @@ fn skipped_drop(place: &Place, ty: Ty, unwind: &UnwindAction) -> bool {
         && pointer_free_scalar(ty)
         && glue.kind == InstanceKind::Shim
         && glue.is_empty_shim()
+}
+
+/// The drop glue of a `Drop` terminator that codegen lowers to a call of the glue and that only
+/// calls the type's `Drop` impl: the drop of a whole local, without a cleanup edge, of a struct
+/// whose fields are all pointer-free scalars and whose glue is not empty. No field of such a
+/// struct has drop glue, so a non-empty glue means a `Drop` impl and is only the call of
+/// `Drop::drop`. Codegen calls the glue with a pointer to the local (`codegen_drop`). The
+/// planner visits the glue as an ordinary callee, so every terminator of the glue, of the impl
+/// and of their callees has the usual checks, and points-to analyzes the same call. The memory
+/// initialization checks treat this drop as on B: the local's state is set before the drop, and
+/// the glue and its callees are instrumented as ordinary bodies. Enums, unions, fields with
+/// pointers or drop glue, trait objects and drops through a pointer stay refused.
+fn drop_impl_glue(place: &Place, ty: Ty, unwind: &UnwindAction) -> Option<Instance> {
+    let TyKind::RigidTy(RigidTy::Adt(def, args)) = ty.kind() else { return None };
+    let glue = Instance::resolve_drop_in_place(ty);
+    (place.projection.is_empty()
+        && !matches!(unwind, UnwindAction::Cleanup(_))
+        && def.kind() == AdtKind::Struct
+        && def.variants_iter().all(|variant| {
+            variant.fields().iter().all(|field| pointer_free_scalar(field.ty_with_args(&args)))
+        })
+        && glue.kind == InstanceKind::Shim
+        && !glue.is_empty_shim())
+    .then_some(glue)
 }
 
 /// Whether `call` runs the empty drop glue of a pointer-free scalar or a raw pointer, as
