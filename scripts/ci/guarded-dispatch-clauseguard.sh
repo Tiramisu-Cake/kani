@@ -16,6 +16,7 @@ report="$root/scripts/ci/guarded-dispatch-clauseguard.py"
 guarded=(
     clauseguard_kani_guarded
     clauseguard_user_guarded
+    clauseguard_padding_guarded
     clauseguard_outer_guarded
     clauseguard_opaque_guarded
     clauseguard_census_guarded

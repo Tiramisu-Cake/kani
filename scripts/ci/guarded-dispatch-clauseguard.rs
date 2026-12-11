@@ -9,6 +9,11 @@
 //! targets must behave as the direct calls, and the drop must run: the depth is restored after
 //! it. A struct with a field that has drop glue, and a guard whose `Drop` impl calls a foreign
 //! function, must stay declined. The census harness has both refusals in one target.
+//!
+//! The padding pair checks that points-to models the body of an admitted `Drop` impl. The impl
+//! writes a padded tuple into a `u128` local of the harness through a static pointer, and the
+//! harness then reads the local. In guarded dispatch the drop is modeled and the read must fail.
+//! The direct call, like B, does not model the drop, so the guarded call is stricter.
 
 #![feature(fn_traits)]
 
@@ -40,6 +45,22 @@ fn enter() -> Guard {
         }
     }
     Guard
+}
+
+/// The harness local that the `Spill` drop writes.
+static mut P: *mut u128 = std::ptr::null_mut();
+
+/// A guard whose `Drop` impl writes a tuple with padding over the `u128` behind `P`.
+struct Spill;
+
+impl Drop for Spill {
+    #[inline(never)]
+    fn drop(&mut self) {
+        // Load the pointer into a local first: the cast operand is the analysis target.
+        let target: *mut u128 = unsafe { P };
+        let tuple = target as *mut (u8, u32, u64);
+        unsafe { *tuple = (4, 4, 4) }
+    }
 }
 
 #[allow(dead_code)]
@@ -98,6 +119,14 @@ fn user_guard(base: *mut u32, choice: usize) -> u32 {
 }
 
 #[inline(never)]
+fn drop_padding(_base: *mut u32, _choice: usize) -> u32 {
+    {
+        let _spill = Spill;
+    }
+    7
+}
+
+#[inline(never)]
 fn drop_outer(_base: *mut u32, _choice: usize) -> u32 {
     {
         let _value = Outer(Glue(3));
@@ -151,6 +180,23 @@ fn clauseguard_user_direct() {
 #[kani::proof]
 fn clauseguard_user_guarded() {
     guarded(user_guard, 0, 5);
+}
+
+#[kani::proof]
+fn clauseguard_padding_direct() {
+    let mut value = 1u128;
+    let mut word = 5u32;
+    unsafe { P = &raw mut value };
+    kani::assert(drop_padding(&raw mut word, 0) == 7, "clauseguard target result");
+    kani::assert(value != 0, "padding value read");
+}
+
+#[kani::proof]
+fn clauseguard_padding_guarded() {
+    let mut value = 1u128;
+    unsafe { P = &raw mut value };
+    guarded(drop_padding, 0, 7);
+    kani::assert(value != 0, "padding value read");
 }
 
 #[kani::proof]

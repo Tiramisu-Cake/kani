@@ -3,6 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 """Check the controls for drops that only call a Drop impl in guarded dispatch.
 
+The padding pair adds a `Drop` impl that writes a padded tuple into a harness local through a
+static pointer. Points-to models the drop only in guarded dispatch, so the guarded call must
+fail the later `u128` read while the direct call, like B, does not check it: the guarded call
+is stricter than the direct one.
+
 Arms: `parent-probe` (planner without the drop admission, codegen only), `head-candidate`
 (planner with it, selector set), `head-b` (same build, selector unset) and `head-census` (same
 build, selector and refusal census set, codegen only). Each arm directory holds `stdout.txt`,
@@ -28,6 +33,8 @@ OUTER = "clauseguard_outer_guarded"
 OPAQUE = "clauseguard_opaque_guarded"
 CENSUS = "clauseguard_census_guarded"
 FOREIGN = "foreign call clauseguard_opaque_effect"
+PADDING = "padding"
+READ = "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 CENSUS_DECISION = re.compile(r"reason=refusal census: (\d+) refusals, nothing admitted$")
 
 
@@ -75,13 +82,20 @@ def planner(text, harness):
     paths = [line for line in lines
              if re.search(rf"guarded dispatch refusal path for {root(harness)}", line)]
     census = []
+    totals = [{"refusals": int(m[1]), "printed": int(m[2]), "limit": int(m[3])}
+              for line in lines
+              if (m := re.search(rf"guarded dispatch census total for {root(harness)}, "
+                                 r"refusals=(\d+), printed=(\d+), limit=(\d+)$", line))]
     for line in lines:
         if m := re.search(rf"guarded dispatch census refusal for {root(harness)}(.*)$", line):
             fields = re.fullmatch(r", index=(\d+), path=(\[.*\]), reason=(.*)", m[1])
             census.append({"index": int(fields[1]), "path": fields[2], "reason": fields[3]}
                           if fields else {"raw": line})
     return {"decisions": decisions, "loads": len(loads), "glue": sorted(set(glue)),
-            "paths": paths, "census": census}
+            "paths": paths, "census": census, "totals": totals,
+            "total_lines": sum("guarded dispatch census total for" in line
+                               and re.search(root(harness), line) is not None
+                               for line in lines)}
 
 
 def statuses(checks, pattern=None, description=None, contains=None):
@@ -126,6 +140,7 @@ def main():
             "cover": statuses(checks, description=cover) if cover else [],
             "depth": {name: statuses(checks, description=name) for name in depth},
             "shim": statuses(checks, SHIM, contains=FN_PTR_BARRIER),
+            "read": statuses(checks, contains=READ),
         }
 
     def declined(plan, arm, harness, reason_ok, what):
@@ -138,13 +153,15 @@ def main():
     require(parent["exit"] == 0, "parent-probe", "*", "codegen-only probe failed")
     parent_types = {f"clauseguard_{name}_guarded": ty for name, (ty, _, _) in ADMITTED.items()}
     parent_types.update({OUTER: "Outer", OPAQUE: "Opaque", CENSUS: "(?:Outer|Opaque)"})
+    parent_types[f"clauseguard_{PADDING}_guarded"] = "Spill"
     for harness in guarded:
         plan = planner(parent["trace"], harness)
         rows.setdefault(harness, {})["parent"] = plan
         declined(plan, "parent-probe", harness,
                  lambda reason: drop_of(parent_types[harness]).search(reason),
                  "parent must decline at the drop")
-        require(not plan["loads"] and not plan["glue"] and not plan["census"], "parent-probe",
+        require(not plan["loads"] and not plan["glue"] and not plan["census"]
+                and not plan["totals"], "parent-probe",
                 harness, "parent has no drop admission and no census")
 
     candidate = arms["head-candidate"]
@@ -191,6 +208,44 @@ def main():
             require(not planner(baseline["trace"], harness)["decisions"], "head-b", harness,
                     "planner ran without the selector")
 
+    # A Drop impl that writes a padded tuple into a harness local through a static pointer.
+    # Points-to models the drop only in guarded dispatch: the guarded call must fail the later
+    # `u128` read, while the direct call, on HEAD as on B, leaves it unchecked or passing. The
+    # guarded call is stricter than the direct one.
+    direct = f"clauseguard_{PADDING}_direct"
+    guided = f"clauseguard_{PADDING}_guarded"
+    pair = [outcome("head-candidate", direct), outcome("head-candidate", guided)]
+    b_pair = [outcome("head-b", direct), outcome("head-b", guided)]
+    rows.setdefault(direct, {}).update({"head-candidate": pair[0], "head-b": b_pair[0]})
+    rows.setdefault(guided, {}).update({"head-candidate": pair[1], "head-b": b_pair[1]})
+    for arm, row in (("head-candidate", pair[0]), ("head-b", b_pair[0])):
+        if row:
+            require(row["result"] == ["SUCCESS"], arm, direct, "target result differs")
+            require("FAILURE" not in row["read"], arm, direct,
+                    "direct call checked the drop's padding write")
+            require(row["verdict"] == "SUCCESSFUL", arm, direct, "direct call must verify")
+    if pair[1]:
+        require(pair[1]["result"] == ["SUCCESS"], "head-candidate", guided,
+                "target result differs")
+        require("FAILURE" in pair[1]["read"], "head-candidate", guided,
+                "guarded call missed the padding written by the Drop impl")
+        require(pair[1]["shim"] and set(pair[1]["shim"]) == {"SUCCESS"}, "head-candidate",
+                guided, "shim barrier must hold")
+        require(pair[1]["verdict"] == "FAILED", "head-candidate", guided,
+                "guarded call must fail the read")
+    if b_pair[1]:
+        require("FAILURE" in b_pair[1]["shim"], "head-b", guided, "B shim barrier must fail")
+    plan = planner(candidate["trace"], guided)
+    rows[guided]["head"] = plan
+    require([kind for kind, _ in plan["decisions"]] == ["admitted"], "head-candidate", guided,
+            "guarded target not admitted")
+    require(plan["loads"] > 0, "head-candidate", guided, "rewritten shim not loaded")
+    require(any(re.search(r"drop_glue::<(?:\w+::)*Spill>$", glue) for glue in plan["glue"]),
+            "head-candidate", guided, "the drop impl glue was not logged")
+    for harness in (direct, guided):
+        require(not planner(baseline["trace"], harness)["decisions"], "head-b", harness,
+                "planner ran without the selector")
+
     # A field with drop glue stays refused at the drop. A Drop impl with a foreign call is
     # entered and refused inside it.
     outer = planner(candidate["trace"], OUTER)
@@ -230,6 +285,7 @@ def main():
     expected = {
         "clauseguard_kani_guarded": [],
         "clauseguard_user_guarded": [],
+        f"clauseguard_{PADDING}_guarded": [],
         OUTER: [lambda reason: drop_of("Outer").search(reason)],
         OPAQUE: [lambda reason: FOREIGN in reason],
         CENSUS: [lambda reason: drop_of("Outer").search(reason),
@@ -251,6 +307,11 @@ def main():
                 "unparsed census line")
         require(count == len(entries) == len(expected[harness]), "head-census", harness,
                 f"expected {len(expected[harness])} refusals")
+        # Below the line limit every refusal is printed, then one total with the full count.
+        require(plan["total_lines"] == 1 and len(plan["totals"]) == 1
+                and plan["totals"][0]["refusals"] == count
+                and plan["totals"][0]["printed"] == len(entries) < plan["totals"][0]["limit"],
+                "head-census", harness, "census total differs from its lines")
         reasons = [entry.get("reason", "") for entry in entries]
         require(all(any(test(reason) for reason in reasons) for test in expected[harness]),
                 "head-census", harness, "a refusal is missing from the census")
