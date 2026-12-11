@@ -54,14 +54,15 @@ def trace_for(out, harness):
 
 def diagnostics_for(out, harness):
     """Planner diagnostics that do not decide: dead UbChecks branches, admitted empty drops,
-    empty drop glue calls and drops through a Drop impl, the refusal path, and in census mode
-    every refusal with its path."""
+    empty drop glue calls and drops through a Drop impl, admitted pointer query hooks, the
+    refusal path, and in census mode every refusal with its path."""
     root = rf"(?:[\w]+::)*{re.escape(harness)}(?![\w:])"
     dead = re.compile(rf"dead UbChecks branch in .*, root={root}")
     path = re.compile(rf"guarded dispatch refusal path for {root}")
     drop = re.compile(rf"empty drop glue in .*, root={root}")
     drop_call = re.compile(rf"empty drop glue call to .*, root={root}")
     drop_impl = re.compile(rf"drop impl glue in .*, root={root}")
+    pointer_hook = re.compile(rf"pointer query hook in .*, root={root}, hook=")
     census = re.compile(
         rf"guarded dispatch census refusal for {root}, index=(\d+), path=(\[.*\]), reason=(.*)$"
     )
@@ -77,6 +78,7 @@ def diagnostics_for(out, harness):
         "empty_drops": [line.strip() for line in lines if drop.search(line)],
         "empty_drop_calls": [line.strip() for line in lines if drop_call.search(line)],
         "drop_impl_glue": [line.strip() for line in lines if drop_impl.search(line)],
+        "pointer_hooks": [line.strip() for line in lines if pointer_hook.search(line)],
         "census": [{"index": int(match[1]), "path": match[2], "reason": match[3]}
                    for line in lines if (match := census.search(line.strip()))],
         "census_lines": sum("guarded dispatch census refusal for" in line for line in lines),
