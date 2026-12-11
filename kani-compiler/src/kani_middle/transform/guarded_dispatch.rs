@@ -540,14 +540,22 @@ impl AnalysisScope<'_, '_> {
             });
         }
 
-        let dead_blocks = self.dead_blocks(&body);
+        let (dead_blocks, ub_checks_switches, no_drop_switches) = self.dead_blocks(&body);
         if !dead_blocks.is_empty() {
             let mut blocks: Vec<_> = dead_blocks.iter().copied().collect();
             blocks.sort_unstable();
-            debug!(
-                root = %self.analysis.root.name(), ?blocks,
-                "dead UbChecks branch in {}", instance.name()
-            );
+            if ub_checks_switches > 0 {
+                debug!(
+                    root = %self.analysis.root.name(), ?blocks,
+                    "dead UbChecks branch in {}", instance.name()
+                );
+            }
+            if !no_drop_switches.is_empty() {
+                debug!(
+                    root = %self.analysis.root.name(), switches = ?no_drop_switches, ?blocks,
+                    "dead needs_drop branch in {}", instance.name()
+                );
+            }
         }
 
         self.active.insert(instance);
@@ -569,6 +577,14 @@ impl AnalysisScope<'_, '_> {
                         debug!(
                             root = %self.analysis.root.name(), ?ty, glue = %glue.name(),
                             "drop impl glue in {}", instance.name()
+                        );
+                        self.analysis.drops.insert(glue);
+                        self.visit(glue)?;
+                    } else if let Some(glue) = array_drop_glue(self.tcx, place, ty, unwind) {
+                        // As a drop through a `Drop` impl: points-to treats it as a call.
+                        debug!(
+                            root = %self.analysis.root.name(), ?ty, glue = %glue.name(),
+                            "array drop glue in {}", instance.name()
                         );
                         self.analysis.drops.insert(glue);
                         self.visit(glue)?;
@@ -638,22 +654,82 @@ impl AnalysisScope<'_, '_> {
     /// by a function that returns exactly it. Any other condition, such as an unlowered
     /// `ub_checks()` call or a combination with another condition, keeps every edge. Blocks that
     /// no edge reaches keep their ordinary treatment.
-    fn dead_blocks(&mut self, body: &Body) -> HashSet<BasicBlockIdx> {
+    ///
+    /// A switch on the result of `needs_drop::<T>()` for a type `T` without drop glue
+    /// (`holds_no_drop`) is decided the same way: goto codegen evaluates the constant of that
+    /// function, `false`, and takes the edge for `0`.
+    ///
+    /// Returns the dead blocks, the number of switches on the UB checks and the blocks of the
+    /// switches on `needs_drop`.
+    fn dead_blocks(&mut self, body: &Body) -> (HashSet<BasicBlockIdx>, usize, Vec<BasicBlockIdx>) {
         let definitions = Definitions::new(body);
         let mut taken = HashMap::new();
+        let mut ub_checks_switches = 0;
+        let mut no_drop_switches = Vec::new();
         for (index, block) in body.blocks.iter().enumerate() {
-            if let TerminatorKind::SwitchInt { discr, targets } = &block.terminator.kind
-                && self.holds_ub_checks(body, &definitions, discr, &mut vec![])
-            {
+            let TerminatorKind::SwitchInt { discr, targets } = &block.terminator.kind else {
+                continue;
+            };
+            if self.holds_ub_checks(body, &definitions, discr, &mut vec![]) {
                 taken.insert(index, switch_target(targets, self.ub_checks.into()));
+                ub_checks_switches += 1;
+            } else if self.holds_no_drop(body, &definitions, discr) {
+                taken.insert(index, switch_target(targets, 0));
+                no_drop_switches.push(index);
             }
         }
         if taken.is_empty() {
-            return HashSet::new();
+            return (HashSet::new(), 0, Vec::new());
         }
         let all = reachable(body, |_| None);
         let live = reachable(body, |block| taken.get(&block).copied());
-        all.difference(&live).copied().collect()
+        (all.difference(&live).copied().collect(), ub_checks_switches, no_drop_switches)
+    }
+
+    /// Whether `operand` is a local whose every definition is a direct call of
+    /// `core::mem::needs_drop::<T>` (diagnostic item `needs_drop`) for a type `T` without drop
+    /// glue. That function returns the inline constant `intrinsics::needs_drop::<T>()`, which is
+    /// `false` exactly when `T` has no drop glue: rustc resolves `drop_in_place::<T>` to the empty
+    /// glue under the same `needs_drop` test, so an empty glue shim gives `false`. Its effective
+    /// body is its own, without a hook or a contract, so goto codegen evaluates that constant.
+    fn holds_no_drop(&self, body: &Body, definitions: &Definitions, operand: &Operand) -> bool {
+        let (Operand::Copy(place) | Operand::Move(place)) = operand else { return false };
+        if !place.projection.is_empty() {
+            return false;
+        }
+        let Some(assignments) = &definitions.locals[place.local] else { return false };
+        let Some(needs_drop) =
+            self.tcx.get_diagnostic_item(rustc_span::Symbol::intern("needs_drop"))
+        else {
+            return false;
+        };
+        !assignments.is_empty()
+            && assignments.iter().all(|assignment| {
+                let Definition::Call(func) = assignment else { return false };
+                let Some(callee) = func
+                    .ty(body.locals())
+                    .ok()
+                    .filter(|func_ty| !func_ty.kind().is_fn_ptr())
+                    .and_then(|func_ty| resolve_callee(self.tcx, func_ty).ok())
+                else {
+                    return false;
+                };
+                let no_glue =
+                    callee.args().0.first().and_then(|arg| arg.ty().copied()).is_some_and(|ty| {
+                        let glue = Instance::resolve_drop_in_place(ty);
+                        glue.kind == InstanceKind::Shim && glue.is_empty_shim()
+                    });
+                callee.kind == InstanceKind::Item
+                    && rustc_internal::internal(self.tcx, callee).def_id() == needs_drop
+                    && no_glue
+                    && !(self.is_hook)(callee)
+                    && !has_replaced_target(self.tcx, callee)
+                    && self.effective.get(&callee).is_some_and(|input| {
+                        input.source == callee
+                            && !input.changed_after_boundary
+                            && !input.loop_contract
+                    })
+            })
     }
 
     /// Whether `operand` always evaluates to the UB checks. `visiting` holds the locals whose
@@ -779,7 +855,7 @@ impl AnalysisScope<'_, '_> {
             );
         }
         if callee.kind == InstanceKind::Shim && callee != self.site.shim && !clone_shim {
-            if !empty_drop_glue_call(callee, body, call) {
+            if !empty_drop_glue_call(self.tcx, callee, body, call) {
                 return self.refuse(format!("additional shim {}", callee.name()));
             }
             // Codegen replaces the call with a jump, so points-to skips it as a hook.
@@ -819,7 +895,9 @@ fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminato
             // (`PointerObject` and `PointerOffset` in `overrides/hooks.rs`). Neither reads nor
             // writes memory, and the result is an integer without provenance. Restrict the
             // no-alias transfer to a thin `*const T` argument for the hook's own `T`, a
-            // pointer-free scalar or `()`, and a plain `usize` destination.
+            // pointer-free scalar, `()` or a cell of a pointer-free scalar (`scalar_or_cell`), and
+            // a plain `usize` destination. The hook does not depend on `T`: codegen casts the
+            // argument to a void pointer.
             let [arg] = args.as_slice() else { return false };
             let Some(param) = callee.args().0.first().and_then(|arg| arg.ty().copied()) else {
                 return false;
@@ -829,7 +907,7 @@ fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminato
                 && output.is_some_and(|ty| {
                     matches!(ty.kind(), TyKind::RigidTy(RigidTy::Uint(UintTy::Usize)))
                 })
-                && pointer_free_scalar(param)
+                && scalar_or_cell(tcx, param)
                 && arg.ty(body.locals()).is_ok_and(|ty| {
                     matches!(ty.kind(), TyKind::RigidTy(RigidTy::RawPtr(pointee, Mutability::Not))
                         if pointee == param)
@@ -914,15 +992,57 @@ fn drop_impl_glue(place: &Place, ty: Ty, unwind: &UnwindAction) -> Option<Instan
     .then_some(glue)
 }
 
+/// The drop glue of a `Drop` terminator of a whole local, without a cleanup edge, of one of the
+/// two array helpers of `core` whose element type `T` is a pointer-free scalar or a cell of one
+/// (`scalar_or_cell`), and that codegen lowers to a call of the glue (`codegen_drop`):
+/// - `core::array::Guard<'_, T>`, which `try_from_fn_erased` drops on the early return of `?`:
+///   its `Drop` impl drops the initialized prefix of the array through
+///   `<[MaybeUninit<T>]>::assume_init_drop` and `drop_in_place::<[T]>`, that is, a call of the
+///   empty drop glue of `[T]` (`empty_drop_glue_call`);
+/// - `core::array::iter::IntoIter<T, N>` (diagnostic item `ArrayIntoIter`), the by-value array
+///   iterator of a `for` loop: its `Drop` impl drops the remaining elements only when
+///   `needs_drop::<T>()` holds, which is false for `T` without drop glue (`holds_no_drop`).
+///
+/// The planner visits the glue as an ordinary callee, so every terminator of the glue, of the
+/// impl and of their callees has the usual checks, and points-to analyzes the same call
+/// (`AnalysisBodies::drops`). The memory initialization checks treat this drop as on B: the
+/// local's state is set before the drop, and the glue and its callees are instrumented as
+/// ordinary bodies. Element types with drop glue, pointers or references, other ADTs and drops
+/// through a pointer stay refused.
+fn array_drop_glue(tcx: TyCtxt, place: &Place, ty: Ty, unwind: &UnwindAction) -> Option<Instance> {
+    let TyKind::RigidTy(RigidTy::Adt(def, args)) = ty.kind() else { return None };
+    if def.kind() != AdtKind::Struct {
+        return None;
+    }
+    let did = rustc_internal::internal(tcx, def).did();
+    let into_iter = tcx.get_diagnostic_item(rustc_span::Symbol::intern("ArrayIntoIter"));
+    let guard = tcx.crate_name(did.krate) == rustc_span::sym::core
+        && tcx.item_name(did).as_str() == "Guard"
+        && tcx.item_name(tcx.parent(did)).as_str() == "array";
+    // `Guard<'_, T>` and `IntoIter<T, N>` both have one type argument, the element type.
+    let element = args.0.iter().find_map(|arg| arg.ty().copied());
+    let glue = Instance::resolve_drop_in_place(ty);
+    (place.projection.is_empty()
+        && !matches!(unwind, UnwindAction::Cleanup(_))
+        && (guard || into_iter == Some(did))
+        && element.is_some_and(|element| scalar_or_cell(tcx, element))
+        && glue.kind == InstanceKind::Shim
+        && !glue.is_empty_shim())
+    .then_some(glue)
+}
+
 /// Whether `call` runs the empty drop glue of a pointer-free scalar or a raw pointer, as
 /// `drop_in_place` does through the `drop_glue` lang item: one `&mut T` or `*mut T` argument,
-/// a unit result and a normal target. Goto codegen replaces a call to an empty shim with a jump
-/// to the target. The memory initialization checks add no state for such a call: the shim
-/// shadow test is false for a reference or a raw pointer argument and for the unit result, so no
-/// barrier is placed, and neither argument nor result holds a union. The pointee of the argument
-/// has shadow state, but the call does not change it; only a `Drop` terminator of a raw pointer
-/// clears it.
-fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
+/// a unit result and a normal target. `T` may also be a slice of pointer-free scalars or cells of
+/// them (`scalar_or_cell`): `<[MaybeUninit<T>]>::assume_init_drop` drops the initialized prefix
+/// of an array with `drop_in_place::<[T]>`, which calls the glue with a `&mut [T]`. Goto codegen
+/// replaces a call to an empty shim with a jump to the target, whatever the pointer
+/// (`codegen_funcall`). The memory initialization checks
+/// add no state for such a call: the shim shadow test is false for a reference or a raw pointer
+/// argument and for the unit result, so no barrier is placed, and neither argument nor result
+/// holds a union. The pointee of the argument has shadow state, but the call does not change it;
+/// only a `Drop` terminator of a raw pointer clears it.
+fn empty_drop_glue_call(tcx: TyCtxt, callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
     let TerminatorKind::Call { args, destination, target, .. } = call else { return false };
     let [arg] = args.as_slice() else { return false };
     let Ok(arg_ty) = arg.ty(body.locals()) else { return false };
@@ -932,9 +1052,11 @@ fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) ->
         ) => pointee,
         _ => return false,
     };
+    let scalar_slice = matches!(pointee.kind().rigid(),
+        Some(RigidTy::Slice(element)) if scalar_or_cell(tcx, *element));
     target.is_some()
         && destination.ty(body.locals()).is_ok_and(|ty| ty.kind().is_unit())
-        && (pointer_free_scalar(pointee) || pointee.kind().is_raw_ptr())
+        && (pointer_free_scalar(pointee) || pointee.kind().is_raw_ptr() || scalar_slice)
         && callee.is_empty_shim()
         && Instance::resolve_drop_in_place(pointee) == callee
 }
@@ -986,6 +1108,21 @@ fn pointer_free_scalar(ty: Ty) -> bool {
         Some(RigidTy::Tuple(elements)) => elements.iter().copied().all(pointer_free_scalar),
         _ => false,
     }
+}
+
+/// A pointer-free scalar (`pointer_free_scalar`), or a `core::cell::Cell` or `UnsafeCell` of one.
+/// Both cells are `repr(transparent)` structs over their value and have no `Drop` impl, so a cell
+/// of a pointer-free scalar has the layout of the scalar, no union byte, no pointer and no drop
+/// glue. Interior mutability changes what the borrow rules allow, not what memory a value holds.
+fn scalar_or_cell(tcx: TyCtxt, ty: Ty) -> bool {
+    if pointer_free_scalar(ty) {
+        return true;
+    }
+    let TyKind::RigidTy(RigidTy::Adt(def, args)) = ty.kind() else { return false };
+    let adt = rustc_internal::internal(tcx, def);
+    let cell = tcx.get_diagnostic_item(rustc_span::Symbol::intern("Cell"));
+    (adt.is_unsafe_cell() || cell == Some(adt.did()))
+        && args.0.first().and_then(|arg| arg.ty().copied()).is_some_and(pointer_free_scalar)
 }
 
 /// The edge that a switch takes for `value`, as goto codegen lowers it.
