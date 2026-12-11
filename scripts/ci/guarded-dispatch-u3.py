@@ -107,6 +107,9 @@ def harness_model(target, harness):
     return model, {
         "harness": harness, "symbol": item["mangled_name"], "file": item["original_file"],
         "line": item["original_start_line"], "goto": model.name, "goto_sha256": digest,
+        # A harness with stubs gets a codegen unit with stubs, where the planner does not run.
+        "stubs": [f"{stub['original']} -> {stub['replacement']}"
+                  for stub in item["attributes"]["stubs"]],
     }
 
 
@@ -223,7 +226,14 @@ def record(args):
         model, identity = harness_model(scratch / "target", harness)
         summary.update(identity)
         admission = "inactive"
-        if args.selected == "census" and not re.search(
+        if args.selected in ("yes", "census") and not decisions and summary["stubs"]:
+            # `BodyTransformation::new` keeps no effective bodies for a codegen unit with stubs,
+            # so the planner neither admits nor declines, and the census does not run.
+            require(not loads and summary["census_lines"] == 0
+                    and summary["census_total_lines"] == 0, "stubbed unit ran the planner")
+            summary["decision_reason"] = "planner inactive: unit stubs"
+            admission = "stubbed"
+        elif args.selected == "census" and not re.search(
             r"reason=refusal census: \d+ refusals, nothing admitted$",
             exactly_one(decisions, "planner decision for the selected harness")[1],
         ):

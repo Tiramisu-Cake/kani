@@ -20,10 +20,12 @@ from pathlib import Path
 
 HEADER = ["shard", "set", "harness", "unwind", "b_solve", "family"]
 SETS = ("barrier", "cutoff")
-# B solves of earlier runs on the same B binary, by row (run 48805779607, job u3-row, B-solve).
+# B solves of earlier runs on the same B binary and Std: the first wide run solved every barrier
+# row on B but the one that run 48805779607 (job u3-row, B-solve) had solved.
 B_EARLIER = {
     "slice::sort::shared::smallsort::verify::merge::sort4_contract_u64_n4": "run 48805779607",
 }
+B_EARLIER_WIDE = "run 48823842621"
 # Refusals that the planner makes before its traversal; the census has no list for them.
 PRECHECK = (
     "verified stubs",
@@ -33,8 +35,11 @@ PRECHECK = (
     "transformed shim or codegen hook",
     "shim shape or B priority",
     "global assembly",
-    "shim has no executable path from the harness",
 )
+# Refusals that the planner makes after a traversal without refusals; in census mode the census
+# decision comes first.
+AFTER_TRAVERSAL = ("shim has no executable path from the harness",)
+STUBBED = "planner inactive: unit stubs"
 PRECHECK_ADDRESSES = re.compile(r"^\d+ eligible addresses \(expected 1–\d+\)$")
 NO_SHIM = "no FnMut function pointer shim"
 # Refusal reasons of the traversal (`guarded_dispatch.rs`), in match order: class and named item.
@@ -86,6 +91,10 @@ def drop_key(ty):
 def classify(reason):
     if reason in PRECHECK or PRECHECK_ADDRESSES.match(reason):
         return "precheck", reason
+    if reason in AFTER_TRAVERSAL:
+        return "no-path", reason
+    if reason == STUBBED:
+        return "stubs", reason
     for name, pattern in CLASSES:
         if match := pattern.match(reason):
             key = match.groupdict().get("key") or ""
@@ -116,8 +125,7 @@ def read_list(path):
         seen.add(row["harness"])
         if row["set"] == "barrier":
             require(re.fullmatch(r"none|[1-9][0-9]*", row["unwind"]), f"line {number}: unwind")
-            require(row["b_solve"] == ("no" if row["harness"] in B_EARLIER else "yes"),
-                    f"line {number}: B solve")
+            require(row["b_solve"] in ("yes", "no"), f"line {number}: B solve")
         else:
             require(row["unwind"] == "-" and row["b_solve"] == "no", f"line {number}: cutoff row")
         rows.append(row)
@@ -184,8 +192,10 @@ def row_record(row, out, head, b):
     probe = phase("probe")
     if probe is not None:
         admission = probe.get("admission")
-        record["planner"] = {"admitted": "admitted", "declined": "declined",
-                             "pointer-object": "declined"}.get(admission, "unknown")
+        record["planner"] = {
+            "admitted": "admitted", "declined": "declined", "pointer-object": "declined",
+            "stubbed": "inactive",
+        }.get(admission, "unknown")
         reason = probe.get("decision_reason")
         record["decision_reason"] = reason
         record["decision_class"] = classify(reason) if reason else None
@@ -193,10 +203,15 @@ def row_record(row, out, head, b):
             line = probe["planner"][0][1]
             targets = re.search(r"targets=(\[.*\])$", line)
             record["targets"] = json.loads(targets[1]) if targets else None
-        record["fnmut_shim"] = None if admission is None else reason != NO_SHIM
+        record["fnmut_shim"] = None if admission in (None, "stubbed") else reason != NO_SHIM
     if row["set"] == "barrier":
         census = phase("census")
-        if census is not None and census.get("admission") in ("census", "census-precheck"):
+        if census is not None and census.get("admission") == "stubbed":
+            record["census"] = {"precheck": STUBBED, "refusals": 0, "omitted": 0, "classes": {},
+                                "keys": {}}
+            if probe is not None and probe.get("admission") != "stubbed":
+                errors.append("probe/census: stubbed census but the probe planned")
+        elif census is not None and census.get("admission") in ("census", "census-precheck"):
             refusals = census.get("census") or []
             classes = Counter(classify(entry["reason"])[0] for entry in refusals)
             keys = Counter("{}: {}".format(*classify(entry["reason"])) for entry in refusals)
@@ -220,7 +235,7 @@ def row_record(row, out, head, b):
             b_solve = phase("B-solve")
             record["b_solve"] = solve_record(b_solve) if b_solve is not None else None
         else:
-            record["b_solve"] = f"MEASURED_EARLIER: {B_EARLIER[row['harness']]}"
+            record["b_solve"] = f"MEASURED_EARLIER: {B_EARLIER.get(row['harness'], B_EARLIER_WIDE)}"
     record["status"] = "ERROR" if errors else "OK"
     return record
 
@@ -232,6 +247,11 @@ def check_probe_census(record, probe, census, refusals, errors):
     if census.get("admission") == "census-precheck":
         if reason != precheck:
             errors.append(f"probe/census: precheck {precheck!r} but probe {reason!r}")
+    elif admission == "stubbed":
+        errors.append("probe/census: stubbed probe but the census planned")
+    elif reason in AFTER_TRAVERSAL:
+        if refusals or record["census"]["refusals"]:
+            errors.append(f"probe/census: probe {reason!r} after census refusals")
     elif admission == "admitted":
         if refusals or record["census"]["refusals"]:
             errors.append("probe/census: admitted with census refusals")
