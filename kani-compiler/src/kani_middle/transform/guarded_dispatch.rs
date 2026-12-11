@@ -941,9 +941,12 @@ fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) ->
 
 /// Whether `call` runs the clone shim of a pointer-free scalar type (`pointer_free_scalar`), as
 /// `old` in a contract clause clones its snapshot: a shim of `core::clone::Clone::clone` with
-/// one `&T` argument, a `T` result and a normal target. Such a type is `Copy`, and rustc builds
-/// its clone shim as a copy of the pointee into the result (`build_clone_shim`). The planner
-/// visits the shim body as any callee, so every terminator has the usual checks, and points-to
+/// one `&T` argument, a `T` result and a normal target. Only a tuple of this kind gets a shim (an
+/// array clones through the library impl). rustc builds the shim of a tuple field by field: it
+/// calls `Clone::clone` of each field type on a reference to the field and assembles the result
+/// (`build_clone_shim`, `tuple_like_shim`), so the reads of the fields are in those callees, such
+/// as `<u64 as Clone>::clone`, and the shim reads no field itself. The planner visits the shim
+/// and its callees as any callee, so every terminator has the usual checks, and points-to
 /// analyzes the call as on B, which analyzes the shim body as an ordinary call. The memory
 /// initialization checks add no state for the call: neither `&T` nor `T` holds a union. Other
 /// shims stay refused.
@@ -957,12 +960,12 @@ fn scalar_clone_shim(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminat
     let Some(GenericArgKind::Type(self_ty)) = generics.0.first() else { return false };
     let self_ty = *self_ty;
     // Stable MIR groups generated shims together, as in `is_call_mut_shim`: select the method
-    // `clone` of the trait `Clone` of `core`.
+    // `clone` of the `Clone` lang item.
     let def_id = rustc_internal::internal(tcx, callee).def_id();
-    let clone_trait = tcx.trait_of_assoc(def_id).is_some_and(|trait_id| {
-        tcx.crate_name(trait_id.krate) == rustc_span::sym::core
-            && tcx.item_name(trait_id).as_str() == "Clone"
-    });
+    let clone_trait = tcx
+        .lang_items()
+        .clone_trait()
+        .is_some_and(|trait_id| tcx.trait_of_assoc(def_id) == Some(trait_id));
     clone_trait
         && tcx.item_name(def_id).as_str() == "clone"
         && target.is_some()
