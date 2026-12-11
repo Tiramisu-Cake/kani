@@ -8,6 +8,7 @@
 OUT/rows into OUT/rows.json, OUT/rows.csv and OUT/SUMMARY.md. A row whose invocations are missing
 or rejected becomes an ERROR row with the reasons; the shard itself does not fail on it.
 `aggregate LIST OUT DIR...` joins the shard records of a run and requires every listed row once.
+`compare OLD NEW [OUT]` lists the rows whose label changed between two aggregates (`rows.json`).
 """
 
 import argparse
@@ -60,6 +61,17 @@ CLASSES = [
     ("abi", re.compile(r"^unsupported argument lowering for (?P<key>.+)$")),
     ("dispatch", re.compile(r"^(?P<key>.+) in .+: .+$")),
 ]
+
+
+# The ids in a stable-MIR debug print (`Ty { id: 8998, ..`, `DefId { id: .. }`, `TyConstId(7, ..`)
+# are interned by each compiler process: the probe and the census of one row can print the same
+# type with different ids (run 48886753938, `Ty { id: 8998` and `Ty { id: 8999` for the same
+# `IntoIter<usize, 2>`). Reasons are compared without them; the printed names stay.
+STABLE_IDS = re.compile(r"\b(id: |TyConstId\()\d+")
+
+
+def comparable(reason):
+    return STABLE_IDS.sub(lambda match: match[1] + "_", reason)
 
 
 def require(condition, reason):
@@ -257,7 +269,8 @@ def check_probe_census(record, probe, census, refusals, errors):
             errors.append("probe/census: admitted with census refusals")
     elif reason is not None and classify(reason)[0] == "precheck":
         errors.append(f"probe/census: probe precheck {reason!r} but the census traversed")
-    elif not record["census"]["omitted"] and reason not in {entry["reason"] for entry in refusals}:
+    elif not record["census"]["omitted"] and comparable(reason) not in {
+            comparable(entry["reason"]) for entry in refusals}:
         errors.append(f"probe/census: probe refusal {reason!r} not in the census")
 
 
@@ -435,6 +448,59 @@ def command_aggregate(args):
     print(write_tables(args.out, ordered, "Wide U3 guarded dispatch", identity))
 
 
+def row_status(record):
+    """One label per row: VERIFIED, FAILED (n), another solve verdict, NOT_RUN with the planner
+    decision and its class, the probe decision of a cutoff row, or ERROR."""
+    if record.get("status") == "ERROR":
+        return "ERROR"
+    solve = record.get("solve")
+    if isinstance(solve, dict):
+        failed = len(solve["failed_properties"])
+        if solve["verdict"] == "COMPLETED/SUCCESS" and not failed:
+            return "VERIFIED"
+        return f"FAILED ({failed})" if failed else str(solve["verdict"])
+    decision = record.get("decision_class") or ["", ""]
+    prefix = "probe" if record.get("set") == "cutoff" else "NOT_RUN"
+    return f"{prefix}: {record.get('planner', '?')}, {decision[0]}: {decision[1]}"
+
+
+def command_compare(args):
+    """The rows of two aggregates (`rows.json` of `aggregate`) whose label changed."""
+
+    def load_rows(path):
+        data = json.loads(Path(path).read_text())
+        return data["identity"], {record["harness"]: record for record in data["rows"]}
+
+    old_identity, old = load_rows(args.old)
+    new_identity, new = load_rows(args.new)
+    common = [harness for harness in new if harness in old]
+    changed = [(harness, row_status(old[harness]), row_status(new[harness]))
+               for harness in common if row_status(old[harness]) != row_status(new[harness])]
+    lines = ["# Guarded dispatch: row changes", "", "Diagnostic, `proof_credit=NONE`.", "",
+             f"- before: head `{old_identity['head']}`, rows {len(old)}",
+             f"- after: head `{new_identity['head']}`, rows {len(new)}",
+             f"- common rows: {len(common)}, changed: {len(changed)}", ""]
+    if changed:
+        lines += ["| Row | Set | Family | Before | After |", "| --- | --- | --- | --- | --- |"]
+        lines += [f"| `{slug(harness)}` | {new[harness]['set']} | {new[harness]['family']} | "
+                  f"{cell(before)} | {cell(after)} |" for harness, before, after in changed]
+        lines.append("")
+    for title, records in (("Before", [old[harness] for harness in common]),
+                           ("After", [new[harness] for harness in common])):
+        counts = Counter(row_status(record) for record in records)
+        lines += [f"## {title}, common rows by label", "", "| Count | Label |", "| ---: | --- |"]
+        lines += [f"| {count} | {cell(label)} |" for label, count in counts.most_common()]
+        lines.append("")
+    for title, names in (("Only before", [harness for harness in old if harness not in new]),
+                         ("Only after", [harness for harness in new if harness not in old])):
+        if names:
+            lines += [f"## {title}", ""] + [f"- `{slug(harness)}`" for harness in names] + [""]
+    text = "\n".join(lines)
+    if args.out:
+        args.out.write_text(text)
+    print(text, end="")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -451,10 +517,14 @@ def main():
     aggregate.add_argument("list")
     aggregate.add_argument("out", type=Path)
     aggregate.add_argument("dirs", nargs="+", type=Path)
+    compare = commands.add_parser("compare")
+    compare.add_argument("old", type=Path)
+    compare.add_argument("new", type=Path)
+    compare.add_argument("out", type=Path, nargs="?")
     args = parser.parse_args()
     try:
-        {"rows": command_rows, "shard": command_shard, "aggregate": command_aggregate}[
-            args.command](args)
+        {"rows": command_rows, "shard": command_shard, "aggregate": command_aggregate,
+         "compare": command_compare}[args.command](args)
     except (ValueError, OSError, KeyError, json.JSONDecodeError) as error:
         parser.exit(1, f"{error}\n")
 
