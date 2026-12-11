@@ -695,7 +695,14 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
             initial_graph.extend(&lvalue_set, &rvalue_set);
             // Then, connect the argument tuple to each of the spread arguments.
             let spread_arg_operand = args[1].node.clone();
-            for i in 0..new_body.arg_count {
+            // `_1` holds the closure or a reference to it, never a value of the tuple. Guarded
+            // dispatch connects the tuple to the spread arguments only, so that a read of an
+            // upvar does not resolve to what the arguments point to. Its effective bodies reach
+            // the contract closures, whose upvars borrow parameters of the function under
+            // contract; no statement initializes those, so a read of one that resolves to an
+            // analysis target fails. B keeps connecting `_1` to the tuple.
+            let first_spread = if self.effective.is_some() { 1 } else { 0 };
+            for i in first_spread..new_body.arg_count {
                 let lvalue_set = HashSet::from([MemLoc::new_stack_allocation(
                     instance,
                     Place {
