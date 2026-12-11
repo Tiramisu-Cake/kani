@@ -769,7 +769,16 @@ impl AnalysisScope<'_, '_> {
             self.analysis.hooks.insert(callee);
             return Ok(());
         }
-        if callee.kind == InstanceKind::Shim && callee != self.site.shim {
+        let clone_shim = scalar_clone_shim(self.tcx, callee, body, call);
+        if clone_shim {
+            // An ordinary callee: the planner visits its body and points-to analyzes the call.
+            debug!(
+                root = %self.analysis.root.name(), shim = %callee.name(),
+                "scalar clone shim in {}",
+                self.stack.last().map_or_else(String::new, |caller| caller.name())
+            );
+        }
+        if callee.kind == InstanceKind::Shim && callee != self.site.shim && !clone_shim {
             if !empty_drop_glue_call(callee, body, call) {
                 return self.refuse(format!("additional shim {}", callee.name()));
             }
@@ -923,6 +932,33 @@ fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) ->
         && (pointer_free_scalar(pointee) || pointee.kind().is_raw_ptr())
         && callee.is_empty_shim()
         && Instance::resolve_drop_in_place(pointee) == callee
+}
+
+/// Whether `call` runs the clone shim of a pointer-free scalar type (`pointer_free_scalar`), as
+/// `old` in a contract clause clones its snapshot: one `&T` argument, a `T` result and a normal
+/// target. Such a type is `Copy`, and rustc builds its clone shim as a copy of the pointee into
+/// the result (`build_clone_shim`). The planner visits the shim body as any callee, so every
+/// terminator has the usual checks, and points-to analyzes the call as on B, which analyzes the
+/// shim body as an ordinary call. The memory initialization checks add no state for the call:
+/// neither `&T` nor `T` holds a union. Other shims stay refused.
+fn scalar_clone_shim(tcx: TyCtxt, callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
+    let TerminatorKind::Call { args, destination, target, .. } = call else { return false };
+    let [arg] = args.as_slice() else { return false };
+    if callee.kind != InstanceKind::Shim {
+        return false;
+    }
+    let TyKind::RigidTy(RigidTy::FnDef(_, generics)) = callee.ty().kind() else { return false };
+    let Some(GenericArgKind::Type(self_ty)) = generics.0.first() else { return false };
+    let self_ty = *self_ty;
+    let internal = rustc_internal::internal(tcx, callee);
+    matches!(internal.def, rustc_middle::ty::InstanceKind::CloneShim(..))
+        && target.is_some()
+        && pointer_free_scalar(self_ty)
+        && destination.ty(body.locals()).is_ok_and(|ty| ty == self_ty)
+        && arg.ty(body.locals()).is_ok_and(|ty| {
+            matches!(ty.kind(), TyKind::RigidTy(RigidTy::Ref(_, pointee, Mutability::Not))
+                if pointee == self_ty)
+        })
 }
 
 fn pointer_free_scalar(ty: Ty) -> bool {
