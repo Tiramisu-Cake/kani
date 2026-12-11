@@ -133,10 +133,15 @@ impl GlobalPass for DelayedUbPass {
                 // Retrieve the body with all local instrumentation passes applied.
                 let body = transformer.body(tcx, instance);
                 // Instrument for delayed UB.
+                // In the scope of guarded dispatch, the call that enters a body initializes its
+                // parameters (see `InstrumentationVisitor::entry_parameter_sets`).
+                let initialized_parameters =
+                    effective.is_some_and(|scope| scope.bodies.contains_key(&instance));
                 let target_finder = InstrumentationVisitor::new(
                     &global_points_to_graph,
                     &analysis_targets,
                     instance,
+                    initialized_parameters,
                     tcx,
                 );
                 let (instrumentation_added, body) = UninitInstrumenter::run(
