@@ -31,7 +31,7 @@ jobs:
       - name: Checkout Kani package
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          fetch-depth: 8
+          fetch-depth: 16
           persist-credentials: false
 
       - name: Source identity
