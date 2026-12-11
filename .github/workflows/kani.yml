@@ -19,6 +19,7 @@ on:
       - '!uninit-ci/kani-guarded-dispatch-captures-20261211'
       - '!uninit-ci/kani-guarded-dispatch-wide-u3-20261211'
       - '!uninit-ci/kani-guarded-dispatch-wave2-20261211'
+      - '!uninit-ci/kani-guarded-dispatch-wave3-20261212'
 
 env:
   RUST_BACKTRACE: 1
