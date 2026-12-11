@@ -32,7 +32,9 @@ ADMITTED = {
 OUTER = "clauseguard_outer_guarded"
 OPAQUE = "clauseguard_opaque_guarded"
 CENSUS = "clauseguard_census_guarded"
-FOREIGN = "foreign call clauseguard_opaque_effect"
+# The compiler prints the foreign function with its crate path, for example
+# `foreign call guarded_dispatch_clauseguard::clauseguard_opaque_effect`.
+FOREIGN = re.compile(r"foreign call (?:\w+::)*clauseguard_opaque_effect(?![\w:])")
 PADDING = "padding"
 READ = "Undefined Behavior: Reading from an uninitialized pointer of type `u128`"
 CENSUS_DECISION = re.compile(r"reason=refusal census: (\d+) refusals, nothing admitted$")
@@ -256,7 +258,7 @@ def main():
     require(not outer["glue"], "head-candidate", OUTER, "Outer drop was admitted")
     opaque = planner(candidate["trace"], OPAQUE)
     rows.setdefault(OPAQUE, {})["head"] = opaque
-    declined(opaque, "head-candidate", OPAQUE, lambda reason: FOREIGN in reason,
+    declined(opaque, "head-candidate", OPAQUE, lambda reason: FOREIGN.search(reason),
              "must decline at the foreign call in the Drop impl")
     require(any(re.search(r"drop_glue::<(?:\w+::)*Opaque>$", glue) for glue in opaque["glue"]),
             "head-candidate", OPAQUE, "the Opaque glue was not entered")
@@ -267,7 +269,7 @@ def main():
     census_first = planner(candidate["trace"], CENSUS)
     rows.setdefault(CENSUS, {})["head"] = census_first
     declined(census_first, "head-candidate", CENSUS,
-             lambda reason: FOREIGN in reason or drop_of("Outer").search(reason),
+             lambda reason: FOREIGN.search(reason) or drop_of("Outer").search(reason),
              "must decline at its first refusal")
     for harness in (OUTER, OPAQUE, CENSUS):
         plan = rows[harness]["head"]
@@ -287,9 +289,9 @@ def main():
         "clauseguard_user_guarded": [],
         f"clauseguard_{PADDING}_guarded": [],
         OUTER: [lambda reason: drop_of("Outer").search(reason)],
-        OPAQUE: [lambda reason: FOREIGN in reason],
+        OPAQUE: [lambda reason: FOREIGN.search(reason)],
         CENSUS: [lambda reason: drop_of("Outer").search(reason),
-                 lambda reason: FOREIGN in reason],
+                 lambda reason: FOREIGN.search(reason)],
     }
     for harness in guarded:
         plan = planner(census["trace"], harness)
@@ -318,7 +320,7 @@ def main():
         require([entry.get("index") for entry in entries] == list(range(len(entries))),
                 "head-census", harness, "census indices out of order")
         if harness in (OPAQUE, CENSUS):
-            require(any(FOREIGN in entry.get("reason", "")
+            require(any(FOREIGN.search(entry.get("reason", ""))
                         and re.search(r"<(?:\w+::)*Opaque as (?:\w+::)*Drop>::drop",
                                       entry.get("path", ""))
                         for entry in entries), "head-census", harness,
