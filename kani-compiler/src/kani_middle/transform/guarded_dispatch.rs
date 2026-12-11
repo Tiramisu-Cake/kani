@@ -887,14 +887,16 @@ fn skipped_drop(place: &Place, ty: Ty, unwind: &UnwindAction) -> bool {
 
 /// The drop glue of a `Drop` terminator that codegen lowers to a call of the glue and that only
 /// calls the type's `Drop` impl: the drop of a whole local, without a cleanup edge, of a struct
-/// whose fields are all pointer-free scalars and whose glue is not empty. No field of such a
-/// struct has drop glue, so a non-empty glue means a `Drop` impl and is only the call of
-/// `Drop::drop`. Codegen calls the glue with a pointer to the local (`codegen_drop`). The
+/// whose fields are all pointer-free scalars or raw pointers and whose glue is not empty. No
+/// field of such a struct has drop glue, so a non-empty glue means a `Drop` impl and is only the
+/// call of `Drop::drop`. Codegen calls the glue with a pointer to the local (`codegen_drop`). The
 /// planner visits the glue as an ordinary callee, so every terminator of the glue, of the impl
-/// and of their callees has the usual checks, and points-to analyzes the same call. The memory
-/// initialization checks treat this drop as on B: the local's state is set before the drop, and
-/// the glue and its callees are instrumented as ordinary bodies. Enums, unions, fields with
-/// pointers or drop glue, trait objects and drops through a pointer stay refused.
+/// and of their callees has the usual checks, and points-to analyzes the same call, including
+/// what the impl writes through the pointer fields, such as the copy of `CopyOnDrop` in the sort
+/// implementation. The memory initialization checks treat this drop as on B: the local's state
+/// is set before the drop, and the glue and its callees are instrumented as ordinary bodies.
+/// Enums, unions, fields with references or drop glue, trait objects and drops through a pointer
+/// stay refused.
 fn drop_impl_glue(place: &Place, ty: Ty, unwind: &UnwindAction) -> Option<Instance> {
     let TyKind::RigidTy(RigidTy::Adt(def, args)) = ty.kind() else { return None };
     let glue = Instance::resolve_drop_in_place(ty);
@@ -902,7 +904,10 @@ fn drop_impl_glue(place: &Place, ty: Ty, unwind: &UnwindAction) -> Option<Instan
         && !matches!(unwind, UnwindAction::Cleanup(_))
         && def.kind() == AdtKind::Struct
         && def.variants_iter().all(|variant| {
-            variant.fields().iter().all(|field| pointer_free_scalar(field.ty_with_args(&args)))
+            variant.fields().iter().all(|field| {
+                let ty = field.ty_with_args(&args);
+                pointer_free_scalar(ty) || ty.kind().is_raw_ptr()
+            })
         })
         && glue.kind == InstanceKind::Shim
         && !glue.is_empty_shim())
