@@ -748,6 +748,16 @@ impl AnalysisScope<'_, '_> {
             if !transparent_hook(self.tcx, callee, body, call) {
                 return self.refuse(format!("opaque codegen hook {}", callee.name()));
             }
+            if matches!(
+                KaniFunction::try_from(callee),
+                Ok(KaniFunction::Hook(KaniHook::PointerObject | KaniHook::PointerOffset))
+            ) {
+                debug!(
+                    root = %self.analysis.root.name(), hook = %callee.name(),
+                    "pointer query hook in {}",
+                    self.stack.last().map_or_else(String::new, |caller| caller.name())
+                );
+            }
             self.analysis.hooks.insert(callee);
             return Ok(());
         }
@@ -786,19 +796,26 @@ fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminato
     let output = destination.ty(body.locals()).ok();
     match KaniFunction::try_from(callee) {
         Ok(KaniFunction::Hook(KaniHook::AnyRaw)) => output.is_some_and(pointer_free_scalar),
-        Ok(KaniFunction::Hook(KaniHook::PointerObject)) => {
-            // Gotoc reads the pointer's object number and writes only the result.
-            // Restrict the no-alias transfer to the thin pointer used by
-            // same_allocation and a plain usize destination.
+        Ok(KaniFunction::Hook(KaniHook::PointerObject | KaniHook::PointerOffset)) => {
+            // Gotoc assigns `__CPROVER_pointer_object` or `__CPROVER_pointer_offset` of the
+            // argument, cast to a void pointer, to the destination and jumps to the target
+            // (`PointerObject` and `PointerOffset` in `overrides/hooks.rs`). Neither reads nor
+            // writes memory, and the result is an integer without provenance. Restrict the
+            // no-alias transfer to a thin `*const T` argument for the hook's own `T`, a
+            // pointer-free scalar or `()`, and a plain `usize` destination.
             let [arg] = args.as_slice() else { return false };
+            let Some(param) = callee.args().0.first().and_then(|arg| arg.ty().copied()) else {
+                return false;
+            };
             target.is_some()
                 && destination.projection.is_empty()
                 && output.is_some_and(|ty| {
                     matches!(ty.kind(), TyKind::RigidTy(RigidTy::Uint(UintTy::Usize)))
                 })
+                && pointer_free_scalar(param)
                 && arg.ty(body.locals()).is_ok_and(|ty| {
                     matches!(ty.kind(), TyKind::RigidTy(RigidTy::RawPtr(pointee, Mutability::Not))
-                        if matches!(pointee.kind(), TyKind::RigidTy(RigidTy::Tuple(fields)) if fields.is_empty()))
+                        if pointee == param)
                 })
         }
         Ok(KaniFunction::Hook(
@@ -823,16 +840,18 @@ fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminato
     }
 }
 
-/// Whether goto codegen skips this drop and no check instruments it: the empty drop glue of a
-/// whole local that holds a pointer-free scalar, without a cleanup edge. Codegen lowers an
-/// empty drop glue to a skip and a jump to the target (`codegen_drop`). The memory
-/// initialization checks instrument drops of ADTs, trait objects and raw pointers only, and the
-/// validity checks only drops through a raw pointer.
+/// Whether goto codegen skips this drop: the empty drop glue of a whole local, without a
+/// cleanup edge, of any type but a raw pointer. Codegen lowers an empty drop glue to a skip and
+/// a jump to the target (`codegen_drop`), so the drop has no effect for points-to. A closure
+/// whose upvars are references or raw pointers has such glue. The memory initialization checks
+/// instrument this drop as on B: an ADT is marked initialized before the drop, and other types
+/// get no state. A raw pointer drop clears the state of its pointee after the drop and stays
+/// refused. The validity checks only instrument drops through a raw pointer.
 fn skipped_drop(place: &Place, ty: Ty, unwind: &UnwindAction) -> bool {
     let glue = Instance::resolve_drop_in_place(ty);
     place.projection.is_empty()
         && !matches!(unwind, UnwindAction::Cleanup(_))
-        && pointer_free_scalar(ty)
+        && !ty.kind().is_raw_ptr()
         && glue.kind == InstanceKind::Shim
         && glue.is_empty_shim()
 }
