@@ -18,6 +18,7 @@ use crate::kani_middle::{
 };
 use rustc_middle::ty::{List, TyCtxt, TypingEnv};
 use rustc_public::{
+    CrateDefType,
     mir::{
         BasicBlock, BasicBlockIdx, BinOp, Body, CastKind, ConstOperand, Local, MirVisitor,
         Mutability, Operand, Place, PointerCoercion, ProjectionElem, RuntimeChecks, Rvalue,
