@@ -758,8 +758,11 @@ fn skipped_drop(place: &Place, ty: Ty, unwind: &UnwindAction) -> bool {
 /// Whether `call` runs the empty drop glue of a pointer-free scalar or a raw pointer, as
 /// `drop_in_place` does through the `drop_glue` lang item: one `&mut T` or `*mut T` argument,
 /// a unit result and a normal target. Goto codegen replaces a call to an empty shim with a jump
-/// to the target. The memory initialization checks add no state for such a call: a reference or
-/// a raw pointer argument carries no shadow, and neither argument nor result holds a union.
+/// to the target. The memory initialization checks add no state for such a call: the shim
+/// shadow test is false for a reference or a raw pointer argument and for the unit result, so no
+/// barrier is placed, and neither argument nor result holds a union. The pointee of the argument
+/// has shadow state, but the call does not change it; only a `Drop` terminator of a raw pointer
+/// clears it.
 fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
     let TerminatorKind::Call { args, destination, target, .. } = call else { return false };
     let [arg] = args.as_slice() else { return false };
