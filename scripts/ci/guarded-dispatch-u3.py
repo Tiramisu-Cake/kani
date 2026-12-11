@@ -110,7 +110,14 @@ def harness_model(target, harness):
     }
 
 
-def read_export(out, revision, harness):
+def decision_reason(line):
+    """The planner's reason in a `declined` line; reasons may contain commas."""
+    _, separator, reason = line.partition(", reason=")
+    require(separator and reason, "decline line lacks a reason")
+    return reason
+
+
+def read_export(out, revision, harness, unwind):
     export = read_json(out / "export.json")
     require(export["schema_version"] == "0.1.0" and export["run_state"] == "COMPLETE",
             "incomplete or incompatible Kani export")
@@ -125,7 +132,8 @@ def read_export(out, revision, harness):
     require(export["harness_timeout_s"] == 600 and "uninit-checks" in export["enabled_unstable_features"]
             and export["configuration"]["cbmc_args"] == ["--object-bits", "12"], "wrong U3 flags")
     if harness != "fnptr_guarded_geometry":
-        require(result["resolved_unwind"] == 34, "wrong unwind")
+        # The row's own unwind attribute; `None` for a harness without one.
+        require(result["resolved_unwind"] == unwind, "wrong unwind")
     return result
 
 
@@ -215,7 +223,19 @@ def record(args):
         model, identity = harness_model(scratch / "target", harness)
         summary.update(identity)
         admission = "inactive"
-        if args.selected == "census":
+        if args.selected == "census" and not re.search(
+            r"reason=refusal census: \d+ refusals, nothing admitted$",
+            exactly_one(decisions, "planner decision for the selected harness")[1],
+        ):
+            # A refusal before the traversal (shim count, addresses, verified stubs): the
+            # planner returns before the census starts, so there is no refusal list or total.
+            decision, line = decisions[0]
+            require(decision == "declined" and not loads, "census admitted or loaded")
+            require(summary["census_lines"] == 0 and summary["census_total_lines"] == 0,
+                    "census lines without a census decision")
+            summary["decision_reason"] = decision_reason(line)
+            admission = "census-precheck"
+        elif args.selected == "census":
             decision, line = exactly_one(decisions, "planner decision for the selected harness")
             match = re.search(r"reason=refusal census: (\d+) refusals, nothing admitted$", line)
             require(decision == "declined" and match and not loads, "census admitted or loaded")
@@ -238,6 +258,7 @@ def record(args):
                 admission = "admitted"
             else:
                 require("reason=" in line and not loads, "refusal lacks a reason or loaded a rewrite")
+                summary["decision_reason"] = decision_reason(line)
                 admission = "pointer-object" if re.search(
                     r"opaque codegen hook (?:[\w]+::)*pointer_object(?=[\s:<,]|$)", line
                 ) else "declined"
@@ -254,7 +275,7 @@ def record(args):
         start = exactly_one([e for e in events if e["event"] == "start" and e.get("goto")],
                             "CBMC solver start")
         require(Path(start["goto"]).resolve() == model, "CBMC ran a different Goto model")
-        result = read_export(out, args.revision, harness)
+        result = read_export(out, args.revision, harness, args.unwind)
         outcome = result["outcome"]
         summary["solver"] = outcome
         expected_exit = 0 if outcome == {"kind": "COMPLETED", "verdict": "SUCCESS"} else 1
@@ -306,6 +327,9 @@ if __name__ == "__main__":
     parser.add_argument("harness")
     parser.add_argument("revision")
     parser.add_argument("selected", choices=("yes", "no", "census"))
+    # The first U3 row has `#[kani::unwind(34)]`; `none` is a harness without the attribute.
+    parser.add_argument("--unwind", default=34,
+                        type=lambda value: None if value == "none" else int(value))
     try:
         record(parser.parse_args())
     except (ValueError, OSError, KeyError, TypeError) as error:
