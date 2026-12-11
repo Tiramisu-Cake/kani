@@ -128,20 +128,22 @@ impl GlobalPass for DelayedUbPass {
                 global_points_to_graph.dump("points-to.dot");
             }
 
+            // In the scope of guarded dispatch, the call that enters a body initializes its
+            // parameters (see `InstrumentationVisitor::entry_parameter_sets`). The scope is
+            // collected before the loop borrows `transformer` mutably.
+            let guarded_scope: HashSet<Instance> =
+                effective.map(|scope| scope.bodies.keys().copied().collect()).unwrap_or_default();
+
             // Instrument each instance based on the final targets we found.
             for instance in instances {
                 // Retrieve the body with all local instrumentation passes applied.
                 let body = transformer.body(tcx, instance);
                 // Instrument for delayed UB.
-                // In the scope of guarded dispatch, the call that enters a body initializes its
-                // parameters (see `InstrumentationVisitor::entry_parameter_sets`).
-                let initialized_parameters =
-                    effective.is_some_and(|scope| scope.bodies.contains_key(&instance));
                 let target_finder = InstrumentationVisitor::new(
                     &global_points_to_graph,
                     &analysis_targets,
                     instance,
-                    initialized_parameters,
+                    guarded_scope.contains(&instance),
                     tcx,
                 );
                 let (instrumentation_added, body) = UninitInstrumenter::run(
