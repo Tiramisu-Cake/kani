@@ -739,6 +739,14 @@ impl AnalysisScope<'_, '_> {
             if guarded_intrinsic_supported(callee) {
                 return Ok(());
             }
+            if terminal_abort(callee, call) {
+                debug!(
+                    root = %self.analysis.root.name(), intrinsic = %callee.name(),
+                    "terminal abort in {}",
+                    self.stack.last().map_or_else(String::new, |caller| caller.name())
+                );
+                return Ok(());
+            }
             return self.refuse(format!("unmodeled intrinsic {}", callee.name()));
         }
         if callee.is_foreign_item() {
@@ -838,6 +846,18 @@ fn transparent_hook(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminato
                 || fn_marker(callee.def).is_some_and(|marker| marker == "PanicStub")
         }
     }
+}
+
+/// Whether `call` calls `abort_immediate`, without arguments and without a return target. Goto
+/// codegen lowers it to a failing panic property and `assume(false)`
+/// (`codegen_never_return_intrinsic`), so the path ends at the call, which reads and writes no
+/// memory. Points-to gives the call no effect, as for any intrinsic it does not implement. The
+/// memory initialization checks place their unsupported check before the call, as on B.
+fn terminal_abort(callee: Instance, call: &TerminatorKind) -> bool {
+    let TerminatorKind::Call { args, target, .. } = call else { return false };
+    args.is_empty()
+        && target.is_none()
+        && callee.intrinsic_name().is_some_and(|name| name == "abort_immediate")
 }
 
 /// Whether goto codegen skips this drop: the empty drop glue of a whole local, without a
