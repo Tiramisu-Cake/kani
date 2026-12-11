@@ -25,6 +25,7 @@ guarded=(
     clone_pointer_guarded
     copy_back_init_guarded
     copy_back_uninit_guarded
+    copy_padding_guarded
     ref_back_guarded
 )
 

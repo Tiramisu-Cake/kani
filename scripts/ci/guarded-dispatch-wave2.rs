@@ -9,8 +9,10 @@
 //!   the precondition resolve to the target; no statement marks a parameter, and they fail.
 //! - `params_value_{direct,guarded}`: a tuple passed by value and read through references in a
 //!   callee that also reads a target, as `swap_transfer` reads the `old` snapshot.
-//! - `params_padding_{direct,guarded}`: a padded tuple parameter read through a cast pointer. Its
-//!   data byte is initialized by the call; its padding is not, and its read must fail.
+//! - `params_padding_{direct,guarded}`: a padded tuple parameter read through a pointer that a
+//!   transmute of a reference gives, without a raw borrow that the local checks would mark. Its
+//!   data byte is initialized by the call, which only the mark on entry records; its padding is
+//!   not, and its read must fail.
 //! - `abort_{unreached,reached}_{direct,guarded}`: a call of `abort_immediate`, as in
 //!   `insertion_sort_shift_left`, not reached and reached.
 //! - `clone_{init,padding}_{direct,guarded}`: the clone shim of a tuple of scalars, as `old`
@@ -20,6 +22,9 @@
 //! - `copy_back_{init,uninit}_{direct,guarded}`: the drop of a struct with raw pointer fields
 //!   whose `Drop` impl copies through them, as `CopyOnDrop` in the sort implementation. The read
 //!   after the drop sees the state of the copied value.
+//! - `copy_padding_{direct,guarded}`: the `Drop` impl copies a value with padding into a local
+//!   through its pointer field. Only points-to modeling the drop makes the local an analysis
+//!   target, so only the guarded call checks its plain read, which fails; B skips the drop.
 //! - `ref_back_guarded`: the drop of a struct with a reference field stays refused.
 
 #![feature(core_intrinsics, fn_traits)]
@@ -132,10 +137,13 @@ fn value_params(base: *mut u32, _choice: usize) -> u32 {
 
 target_harnesses!(params_value_direct, params_value_guarded, value_params, 0, 6);
 
-/// Byte 0 of `(u8, u32)` is a data byte in either field order; the tuple has padding.
+/// Byte 0 of `(u8, u32)` is a data byte in either field order; the tuple has padding. A raw
+/// borrow, `&raw` or a cast of a reference, would mark the pointee by its layout in the local
+/// checks; the transmute of a reference does not, and makes `pair` an analysis target.
 #[inline(never)]
 fn read_pair(pair: (u8, u32)) -> u32 {
-    let start = &raw const pair as *const u8;
+    let view = &pair;
+    let start = unsafe { std::mem::transmute::<&(u8, u32), *const u8>(view) };
     let first = unsafe { *start };
     let all = unsafe { *(start as *const [u8; 8]) };
     first as u32 * 0 + all.len() as u32
@@ -223,6 +231,42 @@ fn copy_back(base: *mut u32, choice: usize) -> u32 {
 
 target_harnesses!(copy_back_init_direct, copy_back_init_guarded, copy_back, 0, 8);
 target_harnesses!(copy_back_uninit_direct, copy_back_uninit_guarded, copy_back, 1, 8);
+
+/// A value whose bytes 1 to 7 are padding, aligned as `u128`.
+#[allow(dead_code)]
+#[repr(C, align(16))]
+struct Padded {
+    tag: u8,
+    value: u64,
+}
+
+/// Copies `*src` to `dst` when dropped, as `CopyBack`, for a `u128`.
+struct WideBack {
+    src: *const u128,
+    dst: *mut u128,
+}
+
+impl Drop for WideBack {
+    fn drop(&mut self) {
+        unsafe { ptr::copy_nonoverlapping(self.src, self.dst, 1) };
+    }
+}
+
+/// The drop copies `pad`, padding included, into `word`. Only the copy in the `Drop` impl makes
+/// `word` an analysis target: its pointer is never cast.
+#[inline(never)]
+fn copy_padding(base: *mut u32, _choice: usize) -> u32 {
+    let pad = Padded { tag: 1, value: 2 };
+    let mut word: u128 = 0;
+    {
+        let _guard = WideBack { src: &raw const pad as *const u128, dst: &raw mut word };
+    }
+    let read = word;
+    unsafe { *base = 4 };
+    (read != 0) as u32 * 0 + 4
+}
+
+target_harnesses!(copy_padding_direct, copy_padding_guarded, copy_padding, 0, 4);
 
 /// A `Drop` impl with a reference field.
 struct RefBack<'a> {

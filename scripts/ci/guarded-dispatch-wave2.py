@@ -37,7 +37,9 @@ ALL = "    let all = unsafe { *(start as *const [u8; 8]) };"
 PAIR_FN = re.compile(rf"{PATH}read_pair")
 BACK = "    let back = unsafe { *base };"
 BACK_FN = re.compile(rf"{PATH}copy_back")
-MARKERS = (REQUIRES, LEFT, FIRST, ALL, BACK)
+WORD = "    let read = word;"
+WORD_FN = re.compile(rf"{PATH}copy_padding")
+MARKERS = (REQUIRES, LEFT, FIRST, ALL, BACK, WORD)
 # The read of the clone shim, whose span is in the library.
 CLONE_FN = re.compile(rf"<\(u64, u64\) as {PATH}Clone>::clone")
 CLONE_TY = "(u64, u64)"
@@ -48,6 +50,7 @@ CLONE_SCALAR = rf"additional shim <\(u64, u64\) as {PATH}Clone>::clone"
 CLONE_POINTER = rf"additional shim <\(\*const u32, \*const u32\) as {PATH}Clone>::clone"
 COPY_BACK = rf"opaque terminator in {PATH}copy_back: drop of .*\"{PATH}CopyBack\".*"
 REF_BACK = rf"opaque terminator in {PATH}ref_back: drop of .*\"{PATH}RefBack\".*"
+WIDE_BACK = rf"opaque terminator in {PATH}copy_padding: drop of .*\"{PATH}WideBack\".*"
 PARENT_DECLINED = {
     "abort_unreached_guarded": ABORT,
     "abort_reached_guarded": ABORT,
@@ -56,6 +59,7 @@ PARENT_DECLINED = {
     "clone_pointer_guarded": CLONE_POINTER,
     "copy_back_init_guarded": COPY_BACK,
     "copy_back_uninit_guarded": COPY_BACK,
+    "copy_padding_guarded": WIDE_BACK,
     "ref_back_guarded": REF_BACK,
 }
 HEAD_DECLINED = {
@@ -76,11 +80,13 @@ HEAD_ADMISSION_LINES = {
                               rf"ty=.*\"{PATH}CopyBack\".*, glue=.*$",
     "copy_back_uninit_guarded": rf"drop impl glue in {PATH}copy_back, root={{root}}, "
                                 rf"ty=.*\"{PATH}CopyBack\".*, glue=.*$",
+    "copy_padding_guarded": rf"drop impl glue in {PATH}copy_padding, root={{root}}, "
+                            rf"ty=.*\"{PATH}WideBack\".*, glue=.*$",
 }
 DIRECT = (
     "params_value_direct", "params_padding_direct", "abort_unreached_direct",
     "abort_reached_direct", "clone_init_direct", "clone_padding_direct",
-    "copy_back_init_direct", "copy_back_uninit_direct",
+    "copy_back_init_direct", "copy_back_uninit_direct", "copy_padding_direct",
 )
 
 
@@ -322,7 +328,8 @@ def main():
         verdict(arm, "params_value_guarded", row,
                 "FAILED" if arm == "parent-candidate" else "SUCCESSFUL")
 
-    # The negative control of the entry mark: the padding of a parameter stays uninitialized.
+    # The mask of the entry mark: only HEAD's guarded call marks the data byte of a parameter,
+    # and the padding stays uninitialized everywhere.
     for arm in ("parent-candidate", "head-candidate", "head-b"):
         for harness in ("params_padding_direct", "params_padding_guarded"):
             if harness.endswith("_guarded") and arm == "head-b":
@@ -330,9 +337,27 @@ def main():
             row = outcome(arm, harness)
             if harness.endswith("_guarded"):
                 barrier(arm, harness, row, "SUCCESS")
-            read_statuses(arm, harness, row, FIRST, "u8", PAIR_FN, "SUCCESS")
+            marked = arm == "head-candidate" and harness.endswith("_guarded")
+            read_statuses(arm, harness, row, FIRST, "u8", PAIR_FN,
+                          "SUCCESS" if marked else "FAILURE")
             read_statuses(arm, harness, row, ALL, "[u8; 8]", PAIR_FN, "FAILURE")
             verdict(arm, harness, row, "FAILED")
+
+    # Points-to models the drop: the copy through the pointer field makes `word` a target, and
+    # its plain read of the copied padding fails. B skips the drop and does not check the read.
+    for arm in ("parent-candidate", "head-candidate", "head-b"):
+        row = outcome(arm, "copy_padding_direct")
+        verdict(arm, "copy_padding_direct", row, "SUCCESSFUL")
+        if row:
+            require(not reads(row, WORD, "u128", WORD_FN), arm, "copy_padding_direct",
+                    "B checks the read of the copied local")
+    row = outcome("head-candidate", "copy_padding_guarded")
+    barrier("head-candidate", "copy_padding_guarded", row, "SUCCESS")
+    verdict("head-candidate", "copy_padding_guarded", row, "FAILED")
+    if row:
+        require("FAILURE" in [read["status"] for read in reads(row, WORD, "u128", WORD_FN)],
+                "head-candidate", "copy_padding_guarded",
+                "the read of the copied padding is not checked or passes")
 
     # Each new admission on HEAD gives the direct call's verdict, and its negative control fails.
     def same_as_direct(harness_base, expect):
