@@ -1,0 +1,128 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit Guarded Dispatch Wide U3
+on:
+  push:
+    branches:
+      - uninit-ci/kani-guarded-dispatch-wide-u3-20261211
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  # The compiler of the first verified U3 row (run 48805779607); this package changes only scripts.
+  PARENT_SHA: bcf4b06e48408896f4a69675c1641f4d59ee5108
+  B_SHA: f2c0c73522d2e05fd73e7123fa0f76070c02ea16
+  STD_SHA: ba127f03ae0e850257ffa8f280a82c53b784b289
+  CENSUS_SHA: 55837d1163e8b8e3e97dfe92a4260bc1a56ac33f
+  CENSUS_RSS_CAP_KIB: '13631488'
+
+jobs:
+  shard:
+    if: github.repository == 'Tiramisu-Cake/kani'
+    runs-on: ubuntu-24.04
+    # Barrier shards: at most 7 rows, each with three codegen probes, a solve under the 600 s
+    # harness timeout and a B solve; cutoff shards: 33 codegen probes.
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {shard: b1, timeout: 150}
+          - {shard: b2, timeout: 150}
+          - {shard: b3, timeout: 150}
+          - {shard: b4, timeout: 150}
+          - {shard: b5, timeout: 150}
+          - {shard: b6, timeout: 150}
+          - {shard: b7, timeout: 150}
+          - {shard: b8, timeout: 150}
+          - {shard: c1, timeout: 120}
+          - {shard: c2, timeout: 120}
+    defaults:
+      run:
+        shell: bash
+    env:
+      WIDE_SHARD: ${{ matrix.shard }}
+    steps:
+      - name: Checkout Kani package
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 48
+          persist-credentials: false
+
+      - name: Checkout pinned Std and library submodules
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: Tiramisu-Cake/verify-rust-std
+          ref: ${{ env.STD_SHA }}
+          path: u3-std
+          submodules: true
+          persist-credentials: false
+
+      - name: Checkout U3 resource tools
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: Tiramisu-Cake/verify-rust-std
+          ref: ${{ env.CENSUS_SHA }}
+          path: u3-census
+          persist-credentials: false
+          sparse-checkout: |
+            ch8-ub-census/cbmc_wrap.py
+            ch8-ub-census/census.py
+          sparse-checkout-cone-mode: false
+
+      - name: Check sources and resource tools
+        run: |
+          out="$RUNNER_TEMP/guarded-dispatch-wide-u3/$WIDE_SHARD"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C u3-std rev-parse HEAD)" = "$STD_SHA"
+          test "$(git -C u3-std rev-parse 'HEAD^{tree}')" = d86ab26b91860be1619448d8189dd031469f7d06
+          test "$(git -C u3-census rev-parse HEAD)" = "$CENSUS_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -z "$(git -C u3-std status --porcelain)"
+          git -C u3-std submodule status --recursive > "$out/std-submodules.txt"
+          if grep -E '^[-+U]' "$out/std-submodules.txt"; then
+            exit 2
+          fi
+          git merge-base --is-ancestor "$B_SHA" "$PARENT_SHA"
+          git merge-base --is-ancestor "$PARENT_SHA" "$GITHUB_SHA"
+          git diff --exit-code "$B_SHA" "$GITHUB_SHA" -- rust-toolchain.toml kani-dependencies Cargo.lock
+          # The run measures the compiler of the parent: only scripts and workflows may differ.
+          git diff --exit-code "$PARENT_SHA" "$GITHUB_SHA" -- . ':!scripts/ci' ':!.github/workflows'
+          sha256sum --check <<'SUMS'
+          b51ec03ed44d5cd4ae7e1ba796846a371001c601932ee6c094f8b89fea48e4d1  u3-census/ch8-ub-census/cbmc_wrap.py
+          889314fc30e905ee41ce6aa7ae5770553c44536079680908a387753cf830e632  u3-census/ch8-ub-census/census.py
+          SUMS
+          {
+            printf 'ref=%s\nshard=%s\n' "$GITHUB_REF" "$WIDE_SHARD"
+            git log -1 --format='package=%H%ntree=%T%nparent=%P'
+            printf 'rule_parent=%s\n' "$PARENT_SHA"
+            git log --format='%H %s' "$PARENT_SHA..$GITHUB_SHA"
+            git -C u3-std log -1 --format='std=%H%nstd_tree=%T'
+            sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+              .github/workflows/uninit-guarded-dispatch-wide-u3.yml \
+              scripts/ci/guarded-dispatch-wide-u3{.sh,.py,-rows.tsv} \
+              scripts/ci/guarded-dispatch-u3.py u3-std/scripts/run-kani.sh
+          } > "$out/sources.txt"
+          cat "$out/sources.txt"
+
+      - name: Setup Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Probe, list and solve the rows of the shard on HEAD, solve them on B
+        run: bash scripts/ci/guarded-dispatch-wide-u3.sh
+
+      - name: Upload shard evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani-guarded-dispatch-wide-u3-${{ matrix.shard }}-${{ github.sha }}
+          path: ${{ runner.temp }}/guarded-dispatch-wide-u3/${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 14

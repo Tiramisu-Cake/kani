@@ -17,6 +17,7 @@ on:
       - '!uninit-ci/kani-guarded-dispatch-clauseguard-20261211'
       - '!uninit-ci/kani-guarded-dispatch-hooks-20261211'
       - '!uninit-ci/kani-guarded-dispatch-captures-20261211'
+      - '!uninit-ci/kani-guarded-dispatch-wide-u3-20261211'
 
 env:
   RUST_BACKTRACE: 1
