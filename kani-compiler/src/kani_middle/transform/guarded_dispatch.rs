@@ -36,10 +36,17 @@ use std::{
 use tracing::debug;
 
 const HARNESS_ENV: &str = "KANI_GUARDED_DISPATCH_HARNESS";
+/// With the value `1`, the planner of a selected harness lists every refusal on the executable
+/// paths from the harness instead of stopping at the first one, and admits nothing.
+const CENSUS_ENV: &str = "KANI_GUARDED_DISPATCH_CENSUS";
 const MAX_TARGETS: usize = 4;
 
 pub(super) fn requested() -> bool {
     std::env::var_os(HARNESS_ENV).is_some_and(|selectors| !selectors.is_empty())
+}
+
+fn census_requested() -> bool {
+    std::env::var(CENSUS_ENV).is_ok_and(|value| value == "1")
 }
 
 pub(super) fn selected(root: Instance) -> bool {
@@ -161,14 +168,25 @@ pub(super) fn plan(
         analysis: AnalysisBodies { root, bodies: HashMap::new(), hooks: HashSet::new() },
         ub_checks,
         ub_checks_returns: HashMap::new(),
+        census: census_requested().then(Vec::new),
+        refused: HashSet::new(),
     };
-    if let Err(reason) = scope.visit(root) {
+    let visited = scope.visit(root);
+    if let Some(census) = &scope.census {
+        for (index, (reason, path)) in census.iter().enumerate() {
+            debug!(index, ?path, %reason, "guarded dispatch census refusal for {}", root.name());
+        }
+    }
+    if let Err(reason) = visited {
         // A refusal leaves the bodies being visited on the stack, the innermost last.
         debug!(
             path = ?scope.stack.iter().map(|instance| instance.name()).collect::<Vec<_>>(),
             "guarded dispatch refusal path for {}", root.name()
         );
         return Err(reason);
+    }
+    if let Some(census) = &scope.census {
+        return Err(format!("refusal census: {} refusals, nothing admitted", census.len()));
     }
     if !scope.analysis.bodies.contains_key(&shim) {
         return Err("shim has no executable path from the harness".into());
@@ -429,25 +447,53 @@ struct AnalysisScope<'a, 'tcx> {
     /// Whether a function returns exactly the value of the UB checks, once checked. A function
     /// that is still being checked counts as not returning it.
     ub_checks_returns: HashMap<Instance, bool>,
+    /// In census mode (`CENSUS_ENV`), each refusal with the bodies being visited, the innermost
+    /// last. The traversal then records a refusal and goes on past it.
+    census: Option<Vec<(String, Vec<String>)>>,
+    /// The bodies that census mode refused to enter.
+    refused: HashSet<Instance>,
 }
 
 impl AnalysisScope<'_, '_> {
+    /// Refuse the plan, or in census mode record the refusal and go on.
+    fn refuse(&mut self, reason: String) -> Result<(), String> {
+        let path = self.stack.iter().map(|instance| instance.name()).collect();
+        match &mut self.census {
+            Some(census) => {
+                census.push((reason, path));
+                Ok(())
+            }
+            None => Err(reason),
+        }
+    }
+
+    /// Refuse to enter `instance`, or in census mode record it once and go on without it.
+    fn refuse_body(&mut self, instance: Instance, reason: String) -> Result<(), String> {
+        if self.refused.insert(instance) { self.refuse(reason) } else { Ok(()) }
+    }
+
     fn visit(&mut self, instance: Instance) -> Result<(), String> {
         if self.active.contains(&instance) {
-            return Err(format!("executable call cycle through {}", instance.name()));
+            return self.refuse(format!("executable call cycle through {}", instance.name()));
         }
-        if self.analysis.bodies.contains_key(&instance) {
+        if self.analysis.bodies.contains_key(&instance) || self.refused.contains(&instance) {
             return Ok(());
         }
+        let effective = self.effective;
         let input = if instance == self.site.shim {
             self.rewritten
         } else {
-            self.effective
-                .get(&instance)
-                .ok_or_else(|| format!("no pre-instrumentation MIR for {}", instance.name()))?
+            match effective.get(&instance) {
+                Some(input) => input,
+                None => {
+                    let reason = format!("no pre-instrumentation MIR for {}", instance.name());
+                    return self.refuse_body(instance, reason);
+                }
+            }
         };
         if input.source != instance || input.loop_contract {
-            return Err(format!("replaced body or loop contract in {}", instance.name()));
+            let reason = format!("replaced body or loop contract in {}", instance.name());
+            return self.refuse_body(instance, reason);
         }
         let body = input.body.clone();
         let residual = (instance == self.site.shim).then_some(self.residual);
@@ -459,8 +505,10 @@ impl AnalysisScope<'_, '_> {
             residual,
         );
         if !targets.is_empty() {
-            let original = instance_body(self.tcx, instance)
-                .ok_or_else(|| format!("cannot check B's original MIR for {}", instance.name()))?;
+            let Some(original) = instance_body(self.tcx, instance) else {
+                let reason = format!("cannot check B's original MIR for {}", instance.name());
+                return self.refuse_body(instance, reason);
+            };
             let original = fn_ptr_call_targets(
                 self.tcx,
                 &original.blocks,
@@ -494,26 +542,28 @@ impl AnalysisScope<'_, '_> {
             match &block.terminator.kind {
                 TerminatorKind::Drop { place, unwind, .. } => {
                     let ty = place.ty(body.locals()).map_err(|_| "invalid drop place")?;
-                    if !skipped_drop(place, ty, unwind) {
-                        return Err(format!(
+                    if skipped_drop(place, ty, unwind) {
+                        debug!(
+                            root = %self.analysis.root.name(), ?ty,
+                            "empty drop glue in {}", instance.name()
+                        );
+                    } else {
+                        self.refuse(format!(
                             "opaque terminator in {}: drop of {ty:?}",
                             instance.name()
-                        ));
+                        ))?;
                     }
-                    debug!(
-                        root = %self.analysis.root.name(), ?ty,
-                        "empty drop glue in {}", instance.name()
-                    );
                 }
                 TerminatorKind::InlineAsm { .. } => {
-                    return Err(format!(
+                    self.refuse(format!(
                         "opaque terminator in {}: inline assembly",
                         instance.name()
-                    ));
+                    ))?;
                 }
                 TerminatorKind::Call { func, args, unwind, .. } => {
                     if matches!(unwind, UnwindAction::Cleanup(_)) {
-                        return Err(format!("cleanup call in {}", instance.name()));
+                        // Census mode still follows the call.
+                        self.refuse(format!("cleanup call in {}", instance.name()))?;
                     }
                     let func_ty = func.ty(body.locals()).map_err(|_| "invalid call operand")?;
                     let callee = if func_ty.kind().is_fn_ptr() {
@@ -527,13 +577,21 @@ impl AnalysisScope<'_, '_> {
                             continue;
                         };
                         if (self.is_hook)(target) {
-                            return Err(format!("B target has a codegen hook: {}", target.name()));
+                            self.refuse(format!("B target has a codegen hook: {}", target.name()))?;
+                            continue;
                         }
                         target
                     } else {
-                        resolve_callee(self.tcx, func_ty).map_err(|reason| {
-                            format!("{func_ty:?} in {}: {reason}", instance.name())
-                        })?
+                        match resolve_callee(self.tcx, func_ty) {
+                            Ok(callee) => callee,
+                            Err(reason) => {
+                                self.refuse(format!(
+                                    "{func_ty:?} in {}: {reason}",
+                                    instance.name()
+                                ))?;
+                                continue;
+                            }
+                        }
                     };
                     self.visit_call(callee, args.len(), &body, &block.terminator.kind)?;
                 }
@@ -653,23 +711,24 @@ impl AnalysisScope<'_, '_> {
         call: &TerminatorKind,
     ) -> Result<(), String> {
         if callee.kind == InstanceKind::Intrinsic && crate::intrinsics::uses_kani_model(&callee) {
-            return guarded_intrinsic_supported(callee)
-                .then_some(())
-                .ok_or_else(|| format!("unmodeled intrinsic {}", callee.name()));
+            if guarded_intrinsic_supported(callee) {
+                return Ok(());
+            }
+            return self.refuse(format!("unmodeled intrinsic {}", callee.name()));
         }
         if callee.is_foreign_item() {
-            return Err(format!("foreign call {}", callee.name()));
+            return self.refuse(format!("foreign call {}", callee.name()));
         }
         if (self.is_hook)(callee) {
             if !transparent_hook(self.tcx, callee, body, call) {
-                return Err(format!("opaque codegen hook {}", callee.name()));
+                return self.refuse(format!("opaque codegen hook {}", callee.name()));
             }
             self.analysis.hooks.insert(callee);
             return Ok(());
         }
         if callee.kind == InstanceKind::Shim && callee != self.site.shim {
             if !empty_drop_glue_call(callee, body, call) {
-                return Err(format!("additional shim {}", callee.name()));
+                return self.refuse(format!("additional shim {}", callee.name()));
             }
             // Codegen replaces the call with a jump, so points-to skips it as a hook.
             debug!(
@@ -679,13 +738,11 @@ impl AnalysisScope<'_, '_> {
             self.analysis.hooks.insert(callee);
             return Ok(());
         }
-        let callee_body = &self
-            .effective
-            .get(&callee)
-            .ok_or_else(|| {
-                format!("callee outside the effective body snapshot: {}", callee.name())
-            })?
-            .body;
+        let effective = self.effective;
+        let Some(callee_body) = effective.get(&callee).map(|input| &input.body) else {
+            let reason = format!("callee outside the effective body snapshot: {}", callee.name());
+            return self.refuse_body(callee, reason);
+        };
         let internal = rustc_internal::internal(self.tcx, callee);
         let valid_args = if self.tcx.is_closure_like(internal.def_id()) {
             arg_count == 2
@@ -693,7 +750,7 @@ impl AnalysisScope<'_, '_> {
             arg_count == callee_body.arg_locals().len()
         };
         if !valid_args {
-            return Err(format!("unsupported argument lowering for {}", callee.name()));
+            return self.refuse(format!("unsupported argument lowering for {}", callee.name()));
         }
         self.visit(callee)
     }
