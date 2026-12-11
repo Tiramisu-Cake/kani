@@ -940,12 +940,13 @@ fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) ->
 }
 
 /// Whether `call` runs the clone shim of a pointer-free scalar type (`pointer_free_scalar`), as
-/// `old` in a contract clause clones its snapshot: one `&T` argument, a `T` result and a normal
-/// target. Such a type is `Copy`, and rustc builds its clone shim as a copy of the pointee into
-/// the result (`build_clone_shim`). The planner visits the shim body as any callee, so every
-/// terminator has the usual checks, and points-to analyzes the call as on B, which analyzes the
-/// shim body as an ordinary call. The memory initialization checks add no state for the call:
-/// neither `&T` nor `T` holds a union. Other shims stay refused.
+/// `old` in a contract clause clones its snapshot: a shim of `core::clone::Clone::clone` with
+/// one `&T` argument, a `T` result and a normal target. Such a type is `Copy`, and rustc builds
+/// its clone shim as a copy of the pointee into the result (`build_clone_shim`). The planner
+/// visits the shim body as any callee, so every terminator has the usual checks, and points-to
+/// analyzes the call as on B, which analyzes the shim body as an ordinary call. The memory
+/// initialization checks add no state for the call: neither `&T` nor `T` holds a union. Other
+/// shims stay refused.
 fn scalar_clone_shim(tcx: TyCtxt, callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
     let TerminatorKind::Call { args, destination, target, .. } = call else { return false };
     let [arg] = args.as_slice() else { return false };
@@ -955,8 +956,15 @@ fn scalar_clone_shim(tcx: TyCtxt, callee: Instance, body: &Body, call: &Terminat
     let TyKind::RigidTy(RigidTy::FnDef(_, generics)) = callee.ty().kind() else { return false };
     let Some(GenericArgKind::Type(self_ty)) = generics.0.first() else { return false };
     let self_ty = *self_ty;
-    let internal = rustc_internal::internal(tcx, callee);
-    matches!(internal.def, rustc_middle::ty::InstanceKind::CloneShim(..))
+    // Stable MIR groups generated shims together, as in `is_call_mut_shim`: select the method
+    // `clone` of the trait `Clone` of `core`.
+    let def_id = rustc_internal::internal(tcx, callee).def_id();
+    let clone_trait = tcx.trait_of_assoc(def_id).is_some_and(|trait_id| {
+        tcx.crate_name(trait_id.krate) == rustc_span::sym::core
+            && tcx.item_name(trait_id).as_str() == "Clone"
+    });
+    clone_trait
+        && tcx.item_name(def_id).as_str() == "clone"
         && target.is_some()
         && pointer_free_scalar(self_ty)
         && destination.ty(body.locals()).is_ok_and(|ty| ty == self_ty)
