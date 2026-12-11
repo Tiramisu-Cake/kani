@@ -18,6 +18,7 @@ on:
       - '!uninit-ci/kani-guarded-dispatch-u3-first-20261211'
       - '!uninit-ci/kani-guarded-dispatch-ubchecks-20261211'
       - '!uninit-ci/kani-guarded-dispatch-offset-20261211'
+      - '!uninit-ci/kani-guarded-dispatch-dropglue-20261211'
 
 jobs:
   audit:

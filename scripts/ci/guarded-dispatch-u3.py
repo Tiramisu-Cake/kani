@@ -53,12 +53,13 @@ def trace_for(out, harness):
 
 
 def diagnostics_for(out, harness):
-    """Planner diagnostics that do not decide: dead UbChecks branches, admitted empty drops
-    and the refusal path."""
+    """Planner diagnostics that do not decide: dead UbChecks branches, admitted empty drops and
+    empty drop glue calls, and the refusal path."""
     root = rf"(?:[\w]+::)*{re.escape(harness)}(?![\w:])"
     dead = re.compile(rf"dead UbChecks branch in .*, root={root}")
     path = re.compile(rf"guarded dispatch refusal path for {root}")
     drop = re.compile(rf"empty drop glue in .*, root={root}")
+    drop_call = re.compile(rf"empty drop glue call to .*, root={root}")
     lines = []
     for stream in ("stdout.txt", "stderr.txt"):
         lines.extend((out / stream).read_text(errors="replace").splitlines())
@@ -66,6 +67,7 @@ def diagnostics_for(out, harness):
         "ub_checks_dead": [line.strip() for line in lines if dead.search(line)],
         "refusal_path": [line.strip() for line in lines if path.search(line)],
         "empty_drops": [line.strip() for line in lines if drop.search(line)],
+        "empty_drop_calls": [line.strip() for line in lines if drop_call.search(line)],
     }
 
 
