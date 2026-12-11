@@ -41,6 +41,8 @@ const HARNESS_ENV: &str = "KANI_GUARDED_DISPATCH_HARNESS";
 /// With the value `1`, the planner of a selected harness lists every refusal on the executable
 /// paths from the harness instead of stopping at the first one, and admits nothing.
 const CENSUS_ENV: &str = "KANI_GUARDED_DISPATCH_CENSUS";
+/// Census mode prints at most this many refusals, then a total line with the full count.
+const CENSUS_LINES: usize = 64;
 const MAX_TARGETS: usize = 4;
 
 pub(super) fn requested() -> bool {
@@ -180,9 +182,16 @@ pub(super) fn plan(
     };
     let visited = scope.visit(root);
     if let Some(census) = &scope.census {
-        for (index, (reason, path)) in census.iter().enumerate() {
+        for (index, (reason, path)) in census.iter().enumerate().take(CENSUS_LINES) {
             debug!(index, ?path, %reason, "guarded dispatch census refusal for {}", root.name());
         }
+        debug!(
+            refusals = census.len(),
+            printed = census.len().min(CENSUS_LINES),
+            limit = CENSUS_LINES,
+            "guarded dispatch census total for {}",
+            root.name()
+        );
     }
     if let Err(reason) = visited {
         // A refusal leaves the bodies being visited on the stack, the innermost last.

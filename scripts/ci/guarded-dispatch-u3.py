@@ -65,6 +65,9 @@ def diagnostics_for(out, harness):
     census = re.compile(
         rf"guarded dispatch census refusal for {root}, index=(\d+), path=(\[.*\]), reason=(.*)$"
     )
+    total = re.compile(
+        rf"guarded dispatch census total for {root}, refusals=(\d+), printed=(\d+), limit=(\d+)$"
+    )
     lines = []
     for stream in ("stdout.txt", "stderr.txt"):
         lines.extend((out / stream).read_text(errors="replace").splitlines())
@@ -77,6 +80,10 @@ def diagnostics_for(out, harness):
         "census": [{"index": int(match[1]), "path": match[2], "reason": match[3]}
                    for line in lines if (match := census.search(line.strip()))],
         "census_lines": sum("guarded dispatch census refusal for" in line for line in lines),
+        "census_total": [{"refusals": int(match[1]), "printed": int(match[2]),
+                          "limit": int(match[3])}
+                         for line in lines if (match := total.search(line.strip()))],
+        "census_total_lines": sum("guarded dispatch census total for" in line for line in lines),
     }
 
 
@@ -195,8 +202,17 @@ def record(args):
             decision, line = exactly_one(decisions, "planner decision for the selected harness")
             match = re.search(r"reason=refusal census: (\d+) refusals, nothing admitted$", line)
             require(decision == "declined" and match and not loads, "census admitted or loaded")
-            require(int(match[1]) == len(summary["census"]) == summary["census_lines"],
+            # The planner prints at most `limit` refusals, then a total with the full count.
+            require(summary["census_total_lines"] == 1, "census lacks exactly one total line")
+            total = exactly_one(summary["census_total"], "parsed census total")
+            refusals = int(match[1])
+            require(total["refusals"] == refusals, "census total differs from the decision")
+            require(total["printed"] == min(refusals, total["limit"])
+                    == len(summary["census"]) == summary["census_lines"],
                     "census count differs from its lines")
+            require([entry["index"] for entry in summary["census"]]
+                    == list(range(total["printed"])), "census indices out of order")
+            summary["census_omitted"] = refusals - total["printed"]
             admission = "census"
         elif args.selected == "yes":
             decision, line = exactly_one(decisions, "planner decision for the selected harness")
