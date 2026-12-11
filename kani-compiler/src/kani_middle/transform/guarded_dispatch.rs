@@ -668,7 +668,16 @@ impl AnalysisScope<'_, '_> {
             return Ok(());
         }
         if callee.kind == InstanceKind::Shim && callee != self.site.shim {
-            return Err(format!("additional shim {}", callee.name()));
+            if !empty_drop_glue_call(callee, body, call) {
+                return Err(format!("additional shim {}", callee.name()));
+            }
+            // Codegen replaces the call with a jump, so points-to skips it as a hook.
+            debug!(
+                root = %self.analysis.root.name(),
+                "empty drop glue call to {}", callee.name()
+            );
+            self.analysis.hooks.insert(callee);
+            return Ok(());
         }
         let callee_body = &self
             .effective
@@ -744,6 +753,28 @@ fn skipped_drop(place: &Place, ty: Ty, unwind: &UnwindAction) -> bool {
         && pointer_free_scalar(ty)
         && glue.kind == InstanceKind::Shim
         && glue.is_empty_shim()
+}
+
+/// Whether `call` runs the empty drop glue of a pointer-free scalar or a raw pointer, as
+/// `drop_in_place` does through the `drop_glue` lang item: one `&mut T` or `*mut T` argument,
+/// a unit result and a normal target. Goto codegen replaces a call to an empty shim with a jump
+/// to the target. The memory initialization checks add no state for such a call: a reference or
+/// a raw pointer argument carries no shadow, and neither argument nor result holds a union.
+fn empty_drop_glue_call(callee: Instance, body: &Body, call: &TerminatorKind) -> bool {
+    let TerminatorKind::Call { args, destination, target, .. } = call else { return false };
+    let [arg] = args.as_slice() else { return false };
+    let Ok(arg_ty) = arg.ty(body.locals()) else { return false };
+    let pointee = match arg_ty.kind() {
+        TyKind::RigidTy(
+            RigidTy::Ref(_, pointee, Mutability::Mut) | RigidTy::RawPtr(pointee, Mutability::Mut),
+        ) => pointee,
+        _ => return false,
+    };
+    target.is_some()
+        && destination.ty(body.locals()).is_ok_and(|ty| ty.kind().is_unit())
+        && (pointer_free_scalar(pointee) || pointee.kind().is_raw_ptr())
+        && callee.is_empty_shim()
+        && Instance::resolve_drop_in_place(pointee) == callee
 }
 
 fn pointer_free_scalar(ty: Ty) -> bool {

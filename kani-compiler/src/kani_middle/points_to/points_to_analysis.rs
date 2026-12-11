@@ -66,7 +66,8 @@ pub(crate) struct AnalysisBody {
 pub(crate) struct AnalysisBodies {
     pub root: StableInstance,
     pub bodies: HashMap<StableInstance, AnalysisBody>,
-    /// Codegen hooks with no aliasing effect among tracked locations.
+    /// Callees with no aliasing effect among tracked locations: codegen hooks, and empty drop
+    /// glue that codegen replaces with a jump.
     pub hooks: HashSet<StableInstance>,
 }
 
