@@ -15,7 +15,8 @@ geometry=fnptr_guarded_geometry
 status=0
 
 unset WORKER_INDEX WORKER_TOTAL KANI_JOBS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN \
-    RUSTC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTFLAGS KANI_GUARDED_DISPATCH_HARNESS
+    RUSTC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTFLAGS KANI_GUARDED_DISPATCH_HARNESS \
+    KANI_GUARDED_DISPATCH_CENSUS
 export KANI_LOG=kani_compiler::kani_middle::transform::guarded_dispatch=debug
 # Capture rustc's diagnostics even when Cargo's compile succeeds.
 export CARGO_TERM_VERBOSE=true
@@ -82,10 +83,16 @@ measure() {
     mkdir -p "$dest" "$scratch"
     local -a args=(--verbose --harness "$harness" --exact --jobs=1 --output-format=terse
         -Z uninit-checks --harness-timeout 600s --target-dir "$scratch/target" --keep-temps)
-    if [[ $selected == yes ]]; then
+    unset KANI_GUARDED_DISPATCH_CENSUS
+    if [[ $selected == yes || $selected == census ]]; then
         export KANI_GUARDED_DISPATCH_HARNESS="$harness"
     else
         unset KANI_GUARDED_DISPATCH_HARNESS
+    fi
+    if [[ $selected == census ]]; then
+        # Every refusal on the row's paths; the planner admits nothing.
+        [[ $phase == probe ]]
+        export KANI_GUARDED_DISPATCH_CENSUS=1
     fi
     export CENSUS_RSS_LOG="$dest/cbmc-rss.jsonl" U3_CBMC_FENCE="$dest/probe-used-cbmc"
     unset U3_CBMC_JSON
@@ -110,8 +117,9 @@ measure() {
     fi
     export KANI_TOML_FILE="$work/kani.toml"
     {
-        printf 'kani=%s\nstd=%s\nharness=%s\nphase=%s\nselector=%s\n' \
-            "$revision" "$STD_SHA" "$harness" "$phase" "${KANI_GUARDED_DISPATCH_HARNESS:-}"
+        printf 'kani=%s\nstd=%s\nharness=%s\nphase=%s\nselector=%s\ncensus=%s\n' \
+            "$revision" "$STD_SHA" "$harness" "$phase" "${KANI_GUARDED_DISPATCH_HARNESS:-}" \
+            "${KANI_GUARDED_DISPATCH_CENSUS:-}"
         printf 'argv='
         printf '%q ' "${command[@]}"
         printf '\n'
@@ -119,7 +127,7 @@ measure() {
     PATH="$work/guard:$work/observe:$PATH" "${command[@]}" \
         > "$dest/stdout.txt" 2> "$dest/stderr.txt" || run_exit=$?
     printf '%s\n' "$run_exit" > "$dest/run.exit"
-    unset RUSTFLAGS
+    unset RUSTFLAGS KANI_GUARDED_DISPATCH_CENSUS
     if [[ $phase == solve ]]; then
         # Sweep once after Kani has reaped its child, including after a harness timeout.
         python3 -I "$census/census.py" memguard --out "$dest" --min-available-kib 1048576 --once \
@@ -141,10 +149,12 @@ flow=${U3_FLOW:-first-row}
 if [[ $flow != first-row ]]; then
     # A later admission step (ubchecks, offset, ...): probe the row on HEAD unconditionally,
     # solve on HEAD and on B only after an admission. Earlier runs measured the prototype and
-    # the previous steps; the arms carry the flow name.
+    # the previous steps; the arms carry the flow name. The census probe lists every refusal
+    # left on HEAD.
     [[ $flow =~ ^[a-z0-9]+$ ]]
     build_kani "$flow" "$GITHUB_SHA"
     measure "$flow-probe" probe "$U3_HARNESS" "$GITHUB_SHA" yes
+    measure "$flow-census" probe "$U3_HARNESS" "$GITHUB_SHA" census
     solve_b=no
     if [[ $(cat "$out/$flow-probe/admission" 2>/dev/null || true) == admitted ]]; then
         measure "$flow-solve" solve "$U3_HARNESS" "$GITHUB_SHA" yes

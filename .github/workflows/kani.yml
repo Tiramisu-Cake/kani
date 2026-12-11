@@ -14,6 +14,7 @@ on:
       - '!uninit-ci/kani-guarded-dispatch-ubchecks-20261211'
       - '!uninit-ci/kani-guarded-dispatch-offset-20261211'
       - '!uninit-ci/kani-guarded-dispatch-dropglue-20261211'
+      - '!uninit-ci/kani-guarded-dispatch-clauseguard-20261211'
 
 env:
   RUST_BACKTRACE: 1
