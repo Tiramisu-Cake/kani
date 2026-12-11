@@ -129,17 +129,31 @@ def read_export(out, revision, harness):
     return result
 
 
-def native_evidence(scratch, outcome, geometry):
+def failed_properties(failed, properties):
+    """Kani's failed properties with description and place. The column and the function come
+    from CBMC's result for the same property, when it has one."""
+    locations = {prop["property"]: prop.get("sourceLocation", {}) for prop in properties}
+    return [{
+        "id": prop["id"], "description": prop["description"], "class": prop["class"],
+        "file": prop["file"], "line": prop["line"],
+        "column": locations.get(prop["id"], {}).get("column"),
+        "function": locations.get(prop["id"], {}).get("function"),
+    } for prop in failed]
+
+
+def native_evidence(scratch, outcome, geometry, failed):
     path = scratch / "cbmc.json"
     try:
         items = read_json(path)
     except (FileNotFoundError, json.JSONDecodeError):
         require(outcome != "COMPLETED", "completed Kani result lacks complete CBMC JSON")
-        return {"native_barrier": None, "messages": [], "uninit_reads": None}
+        return {"native_barrier": None, "messages": [], "uninit_reads": None,
+                "failed_properties": failed_properties(failed, [])}
     results = [item["result"] for item in items if "result" in item]
     messages = [item["messageText"] for item in items if METRICS.search(item.get("messageText", ""))]
     if outcome != "COMPLETED":
-        return {"native_barrier": None, "messages": messages, "uninit_reads": None}
+        return {"native_barrier": None, "messages": messages, "uninit_reads": None,
+                "failed_properties": failed_properties(failed, [])}
     properties = exactly_one(results, "native CBMC result table")
     barrier = exactly_one([
         prop for prop in properties
@@ -172,6 +186,7 @@ def native_evidence(scratch, outcome, geometry):
             "by_status": {status: sum(prop["status"] == status for prop in read_checks)
                           for status in sorted({prop["status"] for prop in read_checks})},
         },
+        "failed_properties": failed_properties(failed, properties),
     }
 
 
@@ -246,7 +261,16 @@ def record(args):
         require(run_exit == expected_exit, "Kani exit and structured outcome disagree")
         require(outcome["kind"] in ("COMPLETED", "TIMEOUT", "OUT_OF_MEMORY"), "solver crashed")
         summary["kani_unsupported_constructs"] = result["unsupported_constructs"]
-        summary.update(native_evidence(scratch, outcome["kind"], harness == "fnptr_guarded_geometry"))
+        failed = result.get("failed_properties") or []
+        summary.update(native_evidence(scratch, outcome["kind"], harness == "fnptr_guarded_geometry",
+                                       failed))
+        require(len(failed) == result.get("n_failed", len(failed)),
+                "failed property list differs from the failure count")
+        # The failed properties in the job log, without opening the raw results.
+        for prop in summary["failed_properties"]:
+            column = f":{prop['column']}" if prop["column"] else ""
+            print(f"{args.phase} {args.revision[:10]} FAILURE {prop['id']} | {prop['description']}"
+                  f" | {prop['file']}:{prop['line']}{column} in {prop['function']}")
         summary["resources"] = result["resources"]
         if outcome["kind"] == "COMPLETED":
             end = exactly_one([e for e in events if e["event"] == "end" and e["pid"] == start["pid"]],
