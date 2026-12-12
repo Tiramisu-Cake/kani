@@ -1,0 +1,11 @@
+store_param::{closure#0}.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u64`"
+
+store_padded::{closure#0}.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u64`"
+
+Verification failed for - param_passed_pointer
+Verification failed for - padded_passed_pointer
+Complete - 2 successfully verified harnesses, 2 failures, 4 total.

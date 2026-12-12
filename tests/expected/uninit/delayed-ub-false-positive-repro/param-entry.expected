@@ -1,0 +1,7 @@
+first.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `u64`"
+
+Verification failed for - param_read
+Verification failed for - target_padding_read
+Complete - 2 successfully verified harnesses, 2 failures, 4 total.

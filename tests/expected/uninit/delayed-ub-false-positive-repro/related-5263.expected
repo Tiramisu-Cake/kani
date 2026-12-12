@@ -1,0 +1,6 @@
+fill_captured_ref::{closure#0}.safety_check.\
+	 - Status: FAILURE\
+	 - Description: "Undefined Behavior: Reading from an uninitialized pointer of type `&[u8; 2]`"
+
+Verification failed for - fill_captured_ref
+Complete - 2 successfully verified harnesses, 1 failures, 3 total.
