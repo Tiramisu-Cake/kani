@@ -1,0 +1,76 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani loop contract review checks
+on:
+  push:
+    branches:
+      - uninit-ci/kani5265-review-r1
+
+permissions:
+  contents: read
+
+env:
+  KANI_CANDIDATE: f017c231e9aa07d258a29a09d0c05940d061239a
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout CI branch
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check out the PR candidate
+        run: |
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$KANI_CANDIDATE" = "$(git rev-parse HEAD^)"
+          git diff --exit-code "$KANI_CANDIDATE" HEAD -- . ':(exclude).github/workflows'
+          git checkout --detach "$KANI_CANDIDATE"
+
+      - name: Set up Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Check formatting
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        run: |
+          cargo build-dev
+          echo "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Run Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --tests -- -D warnings
+
+      - name: Run the expected loop-contract suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run --quiet -p compiletest -- --suite expected --mode expected \
+            --color never --no-fail-fast --timeout 2400 loop-contract/ 2>&1 |
+            tee "$RUNNER_TEMP/loop-contract.log"
+          grep -E '^test result: ok[.] [1-9][0-9]* passed;' "$RUNNER_TEMP/loop-contract.log"
+
+      - name: Run the loop-contract UI test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run --quiet -p compiletest -- --suite ui --mode expected \
+            --color never --no-fail-fast --timeout 2400 loop-contract-attributes/ 2>&1 |
+            tee "$RUNNER_TEMP/loop-contract-ui.log"
+          grep -E '^test result: ok[.] 1 passed;' "$RUNNER_TEMP/loop-contract-ui.log"
+
+      - name: Run the autoharness loop test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo run --quiet -p compiletest -- --suite script-based-pre --mode exec \
+            --color never --no-fail-fast --timeout 2400 autoharness_loop_decreases 2>&1 |
+            tee "$RUNNER_TEMP/autoharness-loop.log"
+          grep -E '^test result: ok[.] 1 passed;' "$RUNNER_TEMP/autoharness-loop.log"
