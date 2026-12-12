@@ -18,7 +18,7 @@ work="$RUNNER_TEMP/guarded-dispatch-wide-u3-work"
 build="$std/kani_build"
 record="$root/scripts/ci/guarded-dispatch-u3.py"
 report="$root/scripts/ci/guarded-dispatch-wide-u3.py"
-rows="$root/scripts/ci/guarded-dispatch-wide-u3-rows.tsv"
+rows="${WIDE_ROWS:-$root/scripts/ci/guarded-dispatch-wide-u3-rows.tsv}"
 # Wall limits around one Kani invocation: codegen took about 45 s in run 48805779607, and a solve
 # adds at most the 600 s harness timeout.
 probe_limit=1200
