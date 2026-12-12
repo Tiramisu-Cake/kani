@@ -1,0 +1,26 @@
+--- a/src/goto-instrument/contracts/dynamic-frames/dfcc_cfg_info.cpp
++++ b/src/goto-instrument/contracts/dynamic-frames/dfcc_cfg_info.cpp
+@@ -526,14 +526,16 @@
+     auto topsorted = loop_nesting_graph.topsort();
+
+-    bool has_loops_with_contracts = false;
++    bool needs_loop_assigns_inference = false;
+     for(const auto idx : topsorted)
+     {
+       topsorted_loops.push_back(idx);
+-      has_loops_with_contracts |= has_contract(
+-        loop_nesting_graph[idx].latch, loop_contract_config.check_side_effect);
+-    }
+-
+-    // We infer loop assigns for all loops in the function.
+-    if(has_loops_with_contracts)
++      const auto &latch = loop_nesting_graph[idx].latch;
++      needs_loop_assigns_inference |=
++        has_contract(latch, loop_contract_config.check_side_effect) &&
++        get_loop_assigns(latch).operands().empty();
++    }
++
++    // Run the function-wide analysis if any loop needs inferred targets.
++    if(needs_loop_assigns_inference)
+     {
+       log.status() << "N10 DFCC inference_begin " << function_id

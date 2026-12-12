@@ -1,0 +1,221 @@
+{
+  "schema": "smallsort-n10-goto-binding-patched-kani-v1",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "ledger": "Item 2",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "base": [
+    "ba127f03ae0e850257ffa8f280a82c53b784b289",
+    "d86ab26b91860be1619448d8189dd031469f7d06"
+  ],
+  "tool": [
+    "d55088a7481dac83002739f5cafc4aa4214d0c11",
+    "fee7a80e8e0893449fd685ce0772f9f7b100278e"
+  ],
+  "stock_tool": [
+    "87c87010eda7797d7fa14033ca68bcbe17184a63",
+    "dc193aee93e8b6f2764ae49705337d62e5611540"
+  ],
+  "kani_patch_sha256": "bffe9c66af1c31bd9828a1c6242d74d3f0c67b31a313959a4b0b48befe5796a6",
+  "stock_diagnostic": {
+    "run_id": "47762576246",
+    "artifact": "ch8-insert-loop-goto-Linux-X64-47762576246-1",
+    "q1_before_dfcc": "ONLY_ELSEWHERE_IN_CALLED_INSTANCE",
+    "q2_after_dfcc": "LOOP_NOT_INSTRUMENTED",
+    "q3_called_instance": "UNIQUE_DIRECT_INSTANCE",
+    "before_sha256": "3917d72ca35ecf332edb09d768aa3461f35bf0034a3b628480a2aeb308988be2"
+  },
+  "cbmc": "6.11.0",
+  "overlay": [
+    "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+    "a637b4b85d61e87f317496aad881753d8f75e65d"
+  ],
+  "overlay_bundle_sha256": "ff043ff23158a853be3ce8ca3272bd3eec3f51be56d7f7e7d334f4965d7c8c01",
+  "package_request": "FALLBACK-REQUEST.json",
+  "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+  "source_run": {
+    "run_id": "47744638023",
+    "artifact": "ch8-insert-loop-n10-Linux-X64-47744638023-1",
+    "index_sha256": "26a5da9698850b7263ee03f0329fb4be4ba49ac903c8b0f48c5d3b072c9560d1",
+    "loop_receipt_sha256": "6e0c189502932c809852a8071d3f572d83f92aa47e5e7c83af33704aa4477f3a",
+    "harness_symbol": "_RNvNtNtNtNtNtNtNtCsiJswguF8PHc_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1021n10_fallback_original"
+  },
+  "profiles": [
+    {
+      "id": "loop",
+      "slot": "n10_loop_invariant",
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_invariant"
+      ],
+      "dfcc": "AS_IN_RUN",
+      "expected_has_loop_contracts": true,
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ]
+    }
+  ],
+  "tool_argv": {
+    "specialize": [
+      "<goto-cc>",
+      "<linked>",
+      "--function",
+      "<harness>",
+      "-o",
+      "<before>"
+    ],
+    "show_before": [
+      "<goto-instrument>",
+      "--show-goto-functions",
+      "<before>"
+    ],
+    "dfcc": [
+      "<goto-instrument>",
+      "--dfcc",
+      "<harness>",
+      "--no-malloc-may-fail",
+      "--apply-loop-contracts",
+      "--loop-contracts-no-unwind",
+      "--disable-loop-contracts-side-effect-check",
+      "<before>",
+      "<after>"
+    ],
+    "dfcc_verbose": [
+      "<goto-instrument>",
+      "--dfcc",
+      "<harness>",
+      "--no-malloc-may-fail",
+      "--apply-loop-contracts",
+      "--loop-contracts-no-unwind",
+      "--disable-loop-contracts-side-effect-check",
+      "--verbosity",
+      "10",
+      "<before>",
+      "<after-verbose>"
+    ],
+    "show_after": [
+      "<goto-instrument>",
+      "--show-goto-functions",
+      "<after>"
+    ]
+  },
+  "dfcc_flags": [
+    "--no-malloc-may-fail",
+    "--apply-loop-contracts",
+    "--loop-contracts-no-unwind",
+    "--disable-loop-contracts-side-effect-check"
+  ],
+  "dropped_flags": [
+    "-Z",
+    "export-json",
+    "--export-json",
+    "<work>/export.json"
+  ],
+  "added_flags": [
+    "--only-codegen",
+    "--keep-temps"
+  ],
+  "loop_site": {
+    "file": "library/core/src/slice/sort/shared/smallsort.rs",
+    "lines": [
+      812,
+      825
+    ],
+    "property_lines": [
+      788,
+      825
+    ],
+    "call_line": 815
+  },
+  "limits": {
+    "profile_seconds": 900,
+    "phase_seconds": {
+      "codegen": 300,
+      "specialize": 60,
+      "dfcc": 120,
+      "dfcc_verbose": 120,
+      "show_before": 90,
+      "show_after": 90,
+      "analyze": 120
+    },
+    "phase_kib": {
+      "codegen": 10485760,
+      "specialize": 4194304,
+      "dfcc": 4194304,
+      "dfcc_verbose": 4194304,
+      "show_before": 4194304,
+      "show_after": 4194304,
+      "analyze": 6291456
+    },
+    "reserve_kib": 2097152,
+    "stdout_bytes": {
+      "codegen": 16777216,
+      "specialize": 1048576,
+      "dfcc": 16777216,
+      "dfcc_verbose": 67108864,
+      "show_before": 67108864,
+      "show_after": 67108864,
+      "analyze": 65536
+    },
+    "stderr_bytes": 4194304,
+    "tail_bytes": 4096,
+    "metadata_bytes": 16777216,
+    "metadata_files": 64,
+    "goto_bytes": 536870912,
+    "member_bytes": 4194304,
+    "profile_bytes": 12582912
+  },
+  "expectations": {
+    "loop": {
+      "q1_before_dfcc": "ALL_THREE_ON_ACTUAL_LATCH",
+      "q1_text": "With the fix, all three #spec_* comments on the one backward GOTO of the actual `while tail != v_end` loop (smallsort.rs:812-825) in the insertion_sort_shift_left::<u64, U64Cmp> instance that small_sort_fallback calls, and none on a forward GOTO.",
+      "q2_after_dfcc": "LOOP_INSTRUMENTED",
+      "q2_text": "loop_* assertions of that loop in that instance after DFCC: base, step, decreases, assigns inclusion and step unwinding; no 'does not have a contract' warning for it.",
+      "q3_called_instance": "UNIQUE_DIRECT_INSTANCE",
+      "q3_text": "small_sort_fallback::<u64, U64Cmp> calls exactly one insertion_sort_shift_left instance by symbol, the generic function itself rather than a contract closure, as in run 47762576246.",
+      "confidence": "MEDIUM"
+    }
+  }
+}

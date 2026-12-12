@@ -1,0 +1,791 @@
+{
+  "schema": "smallsort-n10-insert-loop-cost-split-v3",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "ledger": "Item 2",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "base": [
+    "ba127f03ae0e850257ffa8f280a82c53b784b289",
+    "d86ab26b91860be1619448d8189dd031469f7d06"
+  ],
+  "stdlib": [
+    "35a287b97f3ca618b47b5fba17af92f728e036e4",
+    "814b62f4cf3ec28828fe8f258a4238d904194b54"
+  ],
+  "pair_parent": [
+    "9e393742492b326459a4230758f6a6e8e7a9913c",
+    "814b62f4cf3ec28828fe8f258a4238d904194b54"
+  ],
+  "annotated_stdlib": [
+    "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+    "a637b4b85d61e87f317496aad881753d8f75e65d"
+  ],
+  "bundle": "cost-split-overlay.bundle",
+  "bundle_sha256": "ca6fa9ac71ce3660b52aeb5283030fe91c4f782771cdf1e05a029749469ca808",
+  "stock_tool": [
+    "87c87010eda7797d7fa14033ca68bcbe17184a63",
+    "dc193aee93e8b6f2764ae49705337d62e5611540"
+  ],
+  "tool": [
+    "d55088a7481dac83002739f5cafc4aa4214d0c11",
+    "fee7a80e8e0893449fd685ce0772f9f7b100278e"
+  ],
+  "kani_patch_sha256": "bffe9c66af1c31bd9828a1c6242d74d3f0c67b31a313959a4b0b48befe5796a6",
+  "cbmc": "6.11.0",
+  "cbmc_source": "820ff0f555b43fb78e0cd9332e498461bd14244b",
+  "verify_z": [
+    "unstable-options",
+    "function-contracts",
+    "mem-predicates",
+    "float-lib",
+    "c-ffi",
+    "loop-contracts",
+    "quantifiers",
+    "stubbing"
+  ],
+  "solver": "cadical",
+  "object_bits": 12,
+  "jobs": 1,
+  "uninit_checks": false,
+  "validity_checks": false,
+  "leaf_reference": {
+    "run_id": "47727523556",
+    "workflow": "ch8-q-pilot.yml",
+    "artifact": "ch8-n9n10-probe-Linux-X64-47727523556-1",
+    "trigger": [
+      "6e9889f7c730de67f89406abb33e9503c46edaa0",
+      "09d15ad2dd24583b4f29021d6658d8aff94df2db"
+    ],
+    "control": "171ecf46cfe9d0e73b58127ba152a2c2f1641f6b",
+    "std": [
+      "7c48aa1e579ec6897361eb4d631ab4f80b472595",
+      "754e36ed2051c2110f7fd2890054a730d2ea320f"
+    ],
+    "request_sha256": "899e9e6f57cb6449b0e73140a810badcc1244c106d0965c0e84b2178e9a24f1a",
+    "argv_sha256": "8a32056de708f9449e60b81da6372c245e5379f76fad3f54a26a4ba1de0ea0e4",
+    "summary_sha256": "df00c9a18147a3c1a5dd3284702ef14b8002cd013207f752a5c8f7c8d12842ad",
+    "gate_sha256": "5135c6f8acdd8db631025c2b912c9fd7561c4b2e85e819f0174621aa6d1097f2",
+    "gate": {
+      "state": "OPEN",
+      "passed": 9,
+      "required": 9,
+      "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    "leaves": [
+      {
+        "id": "n9n10_leaf_r9_check",
+        "rel": 9,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "0c7567fbc310f78240cc647b3e2a0ba9544b0a3c8be4acc8e87cbd4cbc31ee1d",
+        "verification_seconds": 63.540588682
+      },
+      {
+        "id": "n9n10_leaf_r1_check",
+        "rel": 1,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "7d6c04ea05fa860a8a60d5c8cdfa03cd519f0f35f6177b3399eeb0660c9968b6",
+        "verification_seconds": 13.677666653
+      },
+      {
+        "id": "n9n10_leaf_r2_check",
+        "rel": 2,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "67f55b1b15333ec60309863f3182900663a16988cacbc711870d44812d0b6019",
+        "verification_seconds": 18.006705765
+      },
+      {
+        "id": "n9n10_leaf_r3_check",
+        "rel": 3,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "c70bf561098789edb39d1e7ddf5d5c7dbe5ededc57f21f7dfecadc0e7e0be657",
+        "verification_seconds": 15.636145579
+      },
+      {
+        "id": "n9n10_leaf_r4_check",
+        "rel": 4,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "7a94b2e513ff9f741f5784bcc6016254006305593f04283e37322fc9232383f2",
+        "verification_seconds": 17.939956835
+      },
+      {
+        "id": "n9n10_leaf_r5_check",
+        "rel": 5,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "a71e51c0ed1b163969332ea6fa7067db4f5bba2e0284a23ecc74e2b0e1fc5c21",
+        "verification_seconds": 38.746816356
+      },
+      {
+        "id": "n9n10_leaf_r6_check",
+        "rel": 6,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "b35ef14e564ad8bc979ac0d5fba12235ed3cf4c59549dfc659efcd2d17bd2f8b",
+        "verification_seconds": 23.279642382
+      },
+      {
+        "id": "n9n10_leaf_r7_check",
+        "rel": 7,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "ce695e1c8a66570d3cc701a674312c9f0e85b452176ccbb48bfe0fd4af30d8f1",
+        "verification_seconds": 51.300035813
+      },
+      {
+        "id": "n9n10_leaf_r8_check",
+        "rel": 8,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "2cccc6bbeda6862f46ff46b92a2c79a341a71cbcacebbf8cc861b017466d8cf1",
+        "verification_seconds": 27.697586457
+      }
+    ],
+    "rels": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "target": "core::slice::sort::shared::smallsort::insert_tail",
+    "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+    "contract": {
+      "target": "core::slice::sort::shared::smallsort::insert_tail",
+      "file": "library/core/src/slice/sort/shared/smallsort.rs",
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10"
+      ],
+      "header_line": 723,
+      "clauses": [
+        {
+          "kind": "requires",
+          "lines": [
+            668,
+            679
+          ]
+        },
+        {
+          "kind": "modifies",
+          "lines": [
+            680,
+            686
+          ]
+        },
+        {
+          "kind": "requires",
+          "lines": [
+            690,
+            695
+          ]
+        },
+        {
+          "kind": "ensures",
+          "lines": [
+            696,
+            703
+          ]
+        },
+        {
+          "kind": "requires",
+          "lines": [
+            707,
+            712
+          ]
+        },
+        {
+          "kind": "ensures",
+          "lines": [
+            713,
+            722
+          ]
+        }
+      ],
+      "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10"
+    ],
+    "object_bits": 12,
+    "unwind": 36,
+    "rustflags": "--cfg=kani_smallsort_fallback_n9_n10",
+    "kani_jobs": "1",
+    "probe_blobs": {
+      "library/core/Cargo.toml": "f03d2c1da4b4882fbfce32ceb5b6a5be9ee719af",
+      "library/core/src/slice/sort/shared/smallsort.rs": "61e75a107c4590d34c9238158fb1bc8433fa1255",
+      "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10.rs": "68501d63649aacb7a4477824bf68670e6b492e45"
+    }
+  },
+  "historical": {
+    "stock_run": "47762576246",
+    "dfcc_without_bound_loop": {
+      "loop": {
+        "wall_seconds": 10.53,
+        "peak_rss_kib": 68556
+      },
+      "reference": {
+        "wall_seconds": 10.23,
+        "peak_rss_kib": 79536
+      }
+    },
+    "annotated_input": {
+      "run_id": "48662736904",
+      "sha256": "31a30b664719de5fa7ea1556a37a95c322d29d4dffdeb7b0ef006c295c06331e",
+      "bytes": 5451431
+    },
+    "patched_run": "47777929708",
+    "dfcc_with_bound_loop": {
+      "wall_seconds": 32.559,
+      "peak_rss_kib": 4226552
+    }
+  },
+  "limits": {
+    "job_seconds": 9000,
+    "setup_seconds": 3600,
+    "slot_seconds": 585,
+    "cold_wall_seconds": 480,
+    "measure_step_seconds": 1380,
+    "headroom_seconds": 10,
+    "post_attestation_seconds": 120,
+    "diagnostic_seconds": 1800,
+    "diagnostic_step_reserve_seconds": 60,
+    "upload_seconds": 240,
+    "finalize_seconds": 360,
+    "reserve_seconds": 120,
+    "setup_kib": 10485760,
+    "group_kib": 4194304,
+    "diagnostic_dfcc_kib": 12582912,
+    "reserve_kib": 2097152,
+    "phase_seconds": {
+      "codegen": 160,
+      "specialize": 35,
+      "bind": 40,
+      "dfcc_plain": 120,
+      "dfcc_loop": 120,
+      "add_library": 35,
+      "undefined_functions": 35,
+      "rewrite_backedges": 35,
+      "cbmc": 360,
+      "project": 90,
+      "inspect_plain": 45,
+      "inspect_loop": 45
+    },
+    "diagnostic_loop_seconds": 1200,
+    "stdout_bytes": 16777216,
+    "cbmc_stdout_bytes": 1610612736,
+    "stderr_bytes": 4194304,
+    "cbmc_projected_bytes": 33554432,
+    "goto_bytes": 536870912,
+    "member_bytes": 4194304,
+    "receipt_bytes": 33554432
+  },
+  "phase_argv": {
+    "specialize": [
+      "<goto-cc>",
+      "<linked>",
+      "--function",
+      "<harness>",
+      "-o",
+      "<before>"
+    ],
+    "dfcc_plain": [
+      "<goto-instrument>",
+      "--dfcc",
+      "<harness>",
+      "--no-malloc-may-fail",
+      "<before>",
+      "<plain>"
+    ],
+    "dfcc_loop": [
+      "<goto-instrument>",
+      "--dfcc",
+      "<harness>",
+      "--no-malloc-may-fail",
+      "--apply-loop-contracts",
+      "--loop-contracts-no-unwind",
+      "--disable-loop-contracts-side-effect-check",
+      "<before>",
+      "<after>"
+    ],
+    "add_library": [
+      "<goto-instrument>",
+      "--add-library",
+      "--no-malloc-may-fail",
+      "<after>",
+      "<library>"
+    ],
+    "undefined_functions": [
+      "<goto-instrument>",
+      "--generate-function-body-options",
+      "assert-false-assume-false",
+      "--generate-function-body",
+      ".*",
+      "--drop-unused-functions",
+      "<library>",
+      "<defined>"
+    ],
+    "rewrite_backedges": [
+      "<goto-instrument>",
+      "--ensure-one-backedge-per-target",
+      "<defined>",
+      "<cbmc-input>"
+    ],
+    "cbmc": [
+      "<cbmc>",
+      "--no-malloc-may-fail",
+      "--no-undefined-shift-check",
+      "--no-signed-overflow-check",
+      "--nan-check",
+      "--no-self-loops-to-assumptions",
+      "--no-pointer-primitive-check",
+      "--unwind",
+      "36",
+      "--sat-solver",
+      "cadical",
+      "--slice-formula",
+      "--object-bits",
+      "12",
+      "<cbmc-input>",
+      "--verbosity",
+      "8",
+      "--json-ui"
+    ]
+  },
+  "slots": [
+    {
+      "id": "fixed",
+      "stdlib": [
+        "35a287b97f3ca618b47b5fba17af92f728e036e4",
+        "814b62f4cf3ec28828fe8f258a4238d904194b54"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_cost_split"
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_cost_split_fixed",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split20n10_cost_split_fixed",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_cost_split",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_cost_split_fixed",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+      "ranks": [
+        9
+      ],
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            679
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            690,
+            695
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            707,
+            712
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            26,
+            26
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "region",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            27,
+            27
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            38,
+            48
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {
+        "N10 cost split returns at rank 1": "UNSATISFIABLE",
+        "N10 cost split returns at rank 9": "SATISFIED"
+      }
+    },
+    {
+      "id": "symbolic",
+      "stdlib": [
+        "35a287b97f3ca618b47b5fba17af92f728e036e4",
+        "814b62f4cf3ec28828fe8f258a4238d904194b54"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_cost_split"
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_cost_split_symbolic",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split23n10_cost_split_symbolic",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_cost_split",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_cost_split_symbolic",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+      "ranks": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            679
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            690,
+            695
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            707,
+            712
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            26,
+            26
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "region",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            27,
+            27
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            38,
+            48
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {
+        "N10 cost split returns at rank 1": "SATISFIED",
+        "N10 cost split returns at rank 9": "SATISFIED"
+      }
+    }
+  ],
+  "diagnostic": {
+    "id": "annotated",
+    "stdlib": [
+      "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+      "a637b4b85d61e87f317496aad881753d8f75e65d"
+    ],
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10",
+      "kani_smallsort_insert_loop_invariant"
+    ],
+    "source_run": {
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "harness_symbol": "_RNvNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1021n10_fallback_original",
+      "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10.rs"
+    },
+    "env": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    },
+    "codegen_argv": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "--only-codegen",
+      "--keep-temps",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ],
+    "expected_has_loop_contracts": true,
+    "driver_contract_pass": "LOOP_CONTRACTS",
+    "phase_order": [
+      "codegen",
+      "specialize",
+      "bind",
+      "dfcc_plain",
+      "dfcc_loop",
+      "inspect_plain",
+      "inspect_loop"
+    ],
+    "replace": [
+      "core::slice::sort::shared::smallsort::insert_tail"
+    ],
+    "check": null,
+    "unwind": 36,
+    "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+    "retained_output": "receipts/annotated/dfcc-loop.out"
+  }
+}

@@ -1,0 +1,1610 @@
+{
+  "schema": "smallsort-n10-loop-invariant-patched-kani-v1",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "ledger": "Item 2",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "base": [
+    "ba127f03ae0e850257ffa8f280a82c53b784b289",
+    "d86ab26b91860be1619448d8189dd031469f7d06"
+  ],
+  "base_parents": [
+    "791b83df97499363218aac418cc6055f3856a812"
+  ],
+  "smallsort_blob": "71d72d7cc12499faffbf8ba8e42876f6c6235271",
+  "tool": [
+    "d55088a7481dac83002739f5cafc4aa4214d0c11",
+    "fee7a80e8e0893449fd685ce0772f9f7b100278e"
+  ],
+  "stock_tool": [
+    "87c87010eda7797d7fa14033ca68bcbe17184a63",
+    "dc193aee93e8b6f2764ae49705337d62e5611540"
+  ],
+  "kani_patch": {
+    "file": "kani-loop-fnptr.patch",
+    "sha256": "bffe9c66af1c31bd9828a1c6242d74d3f0c67b31a313959a4b0b48befe5796a6",
+    "handoff": "g0 86b6dde54f KANI-LOOP-FNPTR-SKETCH-HANDOFF.md",
+    "fix_commit": "9229fd5b312f288097fd17db592ca0879663c51f",
+    "fork_ci_run": "47769334542",
+    "upstream_base": "8bb99527a3e70c153f409e174a738e29a0faa1c4",
+    "loop_contracts_blob": "74a08edadba8c71190bf44a30e29b767afbe2eba",
+    "files": [
+      "kani-compiler/src/kani_middle/transform/loop_contracts.rs",
+      "tests/expected/loop-contract/loop_in_generic_function_closure.expected",
+      "tests/expected/loop-contract/loop_in_generic_function_closure.rs",
+      "tests/expected/loop-contract/loop_in_generic_function_fn_item.expected",
+      "tests/expected/loop-contract/loop_in_generic_function_fn_item.rs",
+      "tests/expected/loop-contract/loop_in_generic_function_fn_ptr.expected",
+      "tests/expected/loop-contract/loop_in_generic_function_fn_ptr.rs",
+      "tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.expected",
+      "tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.rs"
+    ]
+  },
+  "patch_commit_env": {
+    "GIT_AUTHOR_NAME": "CH8 patched Kani",
+    "GIT_AUTHOR_EMAIL": "ch8-patched-kani@invalid",
+    "GIT_AUTHOR_DATE": "2026-12-07T00:00:00+0000",
+    "GIT_COMMITTER_NAME": "CH8 patched Kani",
+    "GIT_COMMITTER_EMAIL": "ch8-patched-kani@invalid",
+    "GIT_COMMITTER_DATE": "2026-12-07T00:00:00+0000"
+  },
+  "patch_commit_message": "Apply kani-loop-fnptr.patch to Kani 87c87010ed",
+  "cbmc": "6.11.0",
+  "overlay": [
+    "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+    "a637b4b85d61e87f317496aad881753d8f75e65d"
+  ],
+  "overlay_chain": [
+    [
+      "7c48aa1e579ec6897361eb4d631ab4f80b472595",
+      "754e36ed2051c2110f7fd2890054a730d2ea320f"
+    ]
+  ],
+  "overlay_bundle_sha256": "ff043ff23158a853be3ce8ca3272bd3eec3f51be56d7f7e7d334f4965d7c8c01",
+  "cfg_sets": {
+    "loop": [
+      "kani_smallsort_fallback_n9_n10",
+      "kani_smallsort_insert_loop_invariant"
+    ],
+    "step": [
+      "kani_smallsort_fallback_n9_n10",
+      "kani_smallsort_insert_loop_invariant",
+      "kani_smallsort_insert_loop_step_control"
+    ],
+    "no_suffix": [
+      "kani_smallsort_fallback_n9_n10",
+      "kani_smallsort_insert_loop_invariant",
+      "kani_smallsort_insert_loop_no_suffix"
+    ],
+    "probe": [
+      "kani_smallsort_fallback_n9_n10"
+    ],
+    "base": []
+  },
+  "new_cfgs": [
+    "kani_smallsort_insert_loop_invariant",
+    "kani_smallsort_insert_loop_step_control",
+    "kani_smallsort_insert_loop_no_suffix"
+  ],
+  "replace_target": "core::slice::sort::shared::smallsort::insert_tail",
+  "insert_tail_contract": {
+    "target": "core::slice::sort::shared::smallsort::insert_tail",
+    "file": "library/core/src/slice/sort/shared/smallsort.rs",
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10"
+    ],
+    "header_line": 723,
+    "clauses": [
+      {
+        "kind": "requires",
+        "lines": [
+          668,
+          679
+        ]
+      },
+      {
+        "kind": "modifies",
+        "lines": [
+          680,
+          686
+        ]
+      },
+      {
+        "kind": "requires",
+        "lines": [
+          690,
+          695
+        ]
+      },
+      {
+        "kind": "ensures",
+        "lines": [
+          696,
+          703
+        ]
+      },
+      {
+        "kind": "requires",
+        "lines": [
+          707,
+          712
+        ]
+      },
+      {
+        "kind": "ensures",
+        "lines": [
+          713,
+          722
+        ]
+      }
+    ],
+    "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+  },
+  "standard_contract": {
+    "target": "core::slice::sort::shared::smallsort::insert_tail",
+    "file": "library/core/src/slice/sort/shared/smallsort.rs",
+    "cfg": [],
+    "header_line": 723,
+    "clauses": [
+      {
+        "kind": "requires",
+        "lines": [
+          668,
+          679
+        ]
+      },
+      {
+        "kind": "modifies",
+        "lines": [
+          680,
+          686
+        ]
+      },
+      {
+        "kind": "requires",
+        "lines": [
+          690,
+          695
+        ]
+      },
+      {
+        "kind": "ensures",
+        "lines": [
+          696,
+          703
+        ]
+      }
+    ],
+    "sha256": "5b18d14c40724fadb090f91d9bba78cd50ce3efb83eba62c8a017e622e635446"
+  },
+  "leaf_reference": {
+    "run_id": "47727523556",
+    "workflow": "ch8-q-pilot.yml",
+    "artifact": "ch8-n9n10-probe-Linux-X64-47727523556-1",
+    "trigger": [
+      "6e9889f7c730de67f89406abb33e9503c46edaa0",
+      "09d15ad2dd24583b4f29021d6658d8aff94df2db"
+    ],
+    "control": "171ecf46cfe9d0e73b58127ba152a2c2f1641f6b",
+    "std": [
+      "7c48aa1e579ec6897361eb4d631ab4f80b472595",
+      "754e36ed2051c2110f7fd2890054a730d2ea320f"
+    ],
+    "request_sha256": "899e9e6f57cb6449b0e73140a810badcc1244c106d0965c0e84b2178e9a24f1a",
+    "argv_sha256": "8a32056de708f9449e60b81da6372c245e5379f76fad3f54a26a4ba1de0ea0e4",
+    "summary_sha256": "df00c9a18147a3c1a5dd3284702ef14b8002cd013207f752a5c8f7c8d12842ad",
+    "gate_sha256": "5135c6f8acdd8db631025c2b912c9fd7561c4b2e85e819f0174621aa6d1097f2",
+    "gate": {
+      "state": "OPEN",
+      "passed": 9,
+      "required": 9,
+      "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    "leaves": [
+      {
+        "id": "n9n10_leaf_r9_check",
+        "rel": 9,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "0c7567fbc310f78240cc647b3e2a0ba9544b0a3c8be4acc8e87cbd4cbc31ee1d",
+        "verification_seconds": 63.540588682
+      },
+      {
+        "id": "n9n10_leaf_r1_check",
+        "rel": 1,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "7d6c04ea05fa860a8a60d5c8cdfa03cd519f0f35f6177b3399eeb0660c9968b6",
+        "verification_seconds": 13.677666653
+      },
+      {
+        "id": "n9n10_leaf_r2_check",
+        "rel": 2,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "67f55b1b15333ec60309863f3182900663a16988cacbc711870d44812d0b6019",
+        "verification_seconds": 18.006705765
+      },
+      {
+        "id": "n9n10_leaf_r3_check",
+        "rel": 3,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "c70bf561098789edb39d1e7ddf5d5c7dbe5ededc57f21f7dfecadc0e7e0be657",
+        "verification_seconds": 15.636145579
+      },
+      {
+        "id": "n9n10_leaf_r4_check",
+        "rel": 4,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "7a94b2e513ff9f741f5784bcc6016254006305593f04283e37322fc9232383f2",
+        "verification_seconds": 17.939956835
+      },
+      {
+        "id": "n9n10_leaf_r5_check",
+        "rel": 5,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "a71e51c0ed1b163969332ea6fa7067db4f5bba2e0284a23ecc74e2b0e1fc5c21",
+        "verification_seconds": 38.746816356
+      },
+      {
+        "id": "n9n10_leaf_r6_check",
+        "rel": 6,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "b35ef14e564ad8bc979ac0d5fba12235ed3cf4c59549dfc659efcd2d17bd2f8b",
+        "verification_seconds": 23.279642382
+      },
+      {
+        "id": "n9n10_leaf_r7_check",
+        "rel": 7,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "ce695e1c8a66570d3cc701a674312c9f0e85b452176ccbb48bfe0fd4af30d8f1",
+        "verification_seconds": 51.300035813
+      },
+      {
+        "id": "n9n10_leaf_r8_check",
+        "rel": 8,
+        "outcome": "VERIFIED",
+        "expectation_matches": true,
+        "receipt_sha256": "2cccc6bbeda6862f46ff46b92a2c79a341a71cbcacebbf8cc861b017466d8cf1",
+        "verification_seconds": 27.697586457
+      }
+    ],
+    "rels": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "target": "core::slice::sort::shared::smallsort::insert_tail",
+    "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+    "contract": {
+      "target": "core::slice::sort::shared::smallsort::insert_tail",
+      "file": "library/core/src/slice/sort/shared/smallsort.rs",
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10"
+      ],
+      "header_line": 723,
+      "clauses": [
+        {
+          "kind": "requires",
+          "lines": [
+            668,
+            679
+          ]
+        },
+        {
+          "kind": "modifies",
+          "lines": [
+            680,
+            686
+          ]
+        },
+        {
+          "kind": "requires",
+          "lines": [
+            690,
+            695
+          ]
+        },
+        {
+          "kind": "ensures",
+          "lines": [
+            696,
+            703
+          ]
+        },
+        {
+          "kind": "requires",
+          "lines": [
+            707,
+            712
+          ]
+        },
+        {
+          "kind": "ensures",
+          "lines": [
+            713,
+            722
+          ]
+        }
+      ],
+      "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10"
+    ],
+    "object_bits": 12,
+    "unwind": 36,
+    "rustflags": "--cfg=kani_smallsort_fallback_n9_n10",
+    "kani_jobs": "1",
+    "probe_blobs": {
+      "library/core/Cargo.toml": "f03d2c1da4b4882fbfce32ceb5b6a5be9ee719af",
+      "library/core/src/slice/sort/shared/smallsort.rs": "61e75a107c4590d34c9238158fb1bc8433fa1255",
+      "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10.rs": "68501d63649aacb7a4477824bf68670e6b492e45"
+    }
+  },
+  "baseline": {
+    "run_id": "47727523556",
+    "id": "n10_fallback_original",
+    "slot": "N10-ORIGINAL",
+    "std": [
+      "7c48aa1e579ec6897361eb4d631ab4f80b472595",
+      "754e36ed2051c2110f7fd2890054a730d2ea320f"
+    ],
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10"
+    ],
+    "receipt_sha256": "143568764092a0bf0daa841e80143468c1b83e4c78d4b27464584a41cde055f0",
+    "outcome": "VERIFIED",
+    "verification_seconds": 48.515720372,
+    "wall_seconds": 80.1526548060001,
+    "compile_seconds": 29.14,
+    "peak_rss_kib": 2928616,
+    "cbmc_peak_rss_kib": 1225112,
+    "driver_hwm_kib": 2263932,
+    "symex_seconds": 12.2679,
+    "symex_steps": 345236,
+    "vcc": [
+      21861,
+      3644
+    ],
+    "ssa_seconds": 0.968612,
+    "first_cnf": [
+      1083443,
+      1502962
+    ],
+    "covers": [
+      5,
+      5
+    ]
+  },
+  "stock_reference": {
+    "run_id": "47744638023",
+    "id": "n10_original_reference",
+    "slot": "N10-ORIGINAL-REFERENCE",
+    "std": [
+      "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+      "a637b4b85d61e87f317496aad881753d8f75e65d"
+    ],
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10"
+    ],
+    "tool": [
+      "87c87010eda7797d7fa14033ca68bcbe17184a63",
+      "dc193aee93e8b6f2764ae49705337d62e5611540"
+    ],
+    "index_sha256": "26a5da9698850b7263ee03f0329fb4be4ba49ac903c8b0f48c5d3b072c9560d1",
+    "receipt_sha256": "0d676cdcc3b2025599c50cc3aee770cb2f4a3ded84b975ab7b8c4b0b2561e73f",
+    "outcome": "VERIFIED",
+    "verification_seconds": 54.440564287,
+    "wall_seconds": 87.05916255000011,
+    "compile_seconds": 30.05,
+    "peak_rss_kib": 3072100,
+    "cbmc_peak_rss_kib": 1232140,
+    "driver_hwm_kib": 2264772,
+    "symex_seconds": 12.7434,
+    "symex_steps": 345236,
+    "vcc": [
+      21861,
+      3644
+    ],
+    "ssa_seconds": 1.21073,
+    "first_cnf": [
+      1083443,
+      1502962
+    ],
+    "covers": [
+      5,
+      5
+    ]
+  },
+  "unbound_loop_run": {
+    "run_id": "47744638023",
+    "id": "n10_loop_invariant",
+    "slot": "N10-LOOP-INVARIANT",
+    "tool": [
+      "87c87010eda7797d7fa14033ca68bcbe17184a63",
+      "dc193aee93e8b6f2764ae49705337d62e5611540"
+    ],
+    "receipt_sha256": "6e0c189502932c809852a8071d3f572d83f92aa47e5e7c83af33704aa4477f3a",
+    "outcome": "FAILED",
+    "loop_contract_properties": 0,
+    "verification_seconds": 59.077614645,
+    "wall_seconds": 99.66011297599971,
+    "compile_seconds": 28.93,
+    "peak_rss_kib": 3088636,
+    "cbmc_peak_rss_kib": 1567848,
+    "driver_hwm_kib": 1848444,
+    "symex_seconds": 14.455,
+    "symex_steps": 429088,
+    "vcc": [
+      22177,
+      3700
+    ],
+    "ssa_seconds": 1.35458,
+    "first_cnf": [
+      1123179,
+      1573667
+    ]
+  },
+  "expected_smallsort": {
+    "contract-harnesses": 68,
+    "standard-harnesses": 187
+  },
+  "expected_probe_smallsort": {
+    "contract-harnesses": 77,
+    "standard-harnesses": 191
+  },
+  "verify_z": [
+    "unstable-options",
+    "function-contracts",
+    "mem-predicates",
+    "float-lib",
+    "c-ffi",
+    "loop-contracts",
+    "quantifiers",
+    "stubbing"
+  ],
+  "flags": [
+    "--exact",
+    "--jobs=1",
+    "--no-assert-contracts"
+  ],
+  "solver": "cadical",
+  "uninit_checks": false,
+  "validity_checks": false,
+  "limits": {
+    "job_seconds": 7200,
+    "setup_seconds": 3600,
+    "overlay_compile_seconds": 180,
+    "post_attestation_seconds": 120,
+    "finalize_seconds": 360,
+    "reserve_seconds": 120,
+    "launch_headroom_seconds": 10,
+    "projection_bytes": 4194304,
+    "artifact_bytes": 100663296,
+    "singleton_kib": 4194304,
+    "setup_kib": 10485760,
+    "reserve_kib": 2097152,
+    "singleton_seconds": 205,
+    "cold_wall_seconds": 180,
+    "acceptance_vt_seconds": 120,
+    "inspector_seconds": 45,
+    "inspector_stdout_bytes": 67108864,
+    "inspector_stderr_bytes": 1048576,
+    "inspector_excerpt_bytes": 1048576,
+    "goto_seconds": 900
+  },
+  "roster": [
+    {
+      "id": "n10_loop_invariant",
+      "slot": "N10-LOOP-INVARIANT",
+      "kind": "loop",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "role": "Original",
+      "check": null,
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "stubs": [],
+      "covers": [
+        "N10 fallback original returns",
+        "N9N10 fallback sorted input",
+        "N9N10 fallback strictly descending input",
+        "N9N10 fallback duplicate input",
+        "N9N10 fallback equal keys with different words"
+      ],
+      "unsatisfied_covers": [],
+      "overlay": [
+        "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+        "a637b4b85d61e87f317496aad881753d8f75e65d"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_invariant"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "n10_loop_loop",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 12,
+        "base": 1,
+        "length": 10,
+        "rel": [
+          1,
+          9
+        ],
+        "offset": 1,
+        "frame": [
+          0,
+          11
+        ]
+      },
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            679
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            690,
+            695
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            707,
+            712
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n9_n10.rs",
+          "lines": [
+            451,
+            451
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_SESSION",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n9_n10.rs",
+          "lines": [
+            452,
+            452
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_REGIONS",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n9_n10.rs",
+          "lines": [
+            456,
+            464
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_POST",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "require_assigns": false,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 815,
+        "probe_line": 786,
+        "base_line": 767,
+        "loop_lines": [
+          812,
+          825
+        ],
+        "base_loop_lines": [
+          764,
+          770
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "n10_model": null,
+      "require_reached_safety": true,
+      "loop_contract": {
+        "mode": "positive",
+        "has_loop_contracts": true,
+        "file": "smallsort.rs",
+        "lines": [
+          788,
+          825
+        ],
+        "function": "insertion_sort_shift_left",
+        "instance": {
+          "pretty": "slice::sort::shared::smallsort::insertion_sort_shift_left::<u64, for<'a, 'b> fn(&'a u64, &'b u64) -> bool>",
+          "v0": "_RINv(?:Nt)+Cs[0-9A-Za-z]+_4core5slice4sort6shared9smallsort25insertion_sort_shift_leftyFG0_RL1_yRL0_yEbE[0-9A-Za-z_]*"
+        },
+        "head_classes": [
+          "loop_invariant_base",
+          "loop_invariant_step",
+          "loop_decreases",
+          "loop_assigns"
+        ],
+        "heads": 1,
+        "dfcc": "--apply-loop-contracts"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "header_line": 723,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              668,
+              679
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              680,
+              686
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              690,
+              695
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              696,
+              703
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              707,
+              712
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              713,
+              722
+            ]
+          }
+        ],
+        "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+        "cfg": [
+          "kani_smallsort_fallback_n9_n10",
+          "kani_smallsort_insert_loop_invariant"
+        ]
+      },
+      "gate": {
+        "role": "leaf_reference"
+      }
+    },
+    {
+      "id": "n10_loop_step_control",
+      "slot": "N10-LOOP-STEP-CONTROL",
+      "kind": "step",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "role": "Original",
+      "check": null,
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "stubs": [],
+      "covers": [
+        "N9N10 fallback sorted input",
+        "N9N10 fallback strictly descending input",
+        "N9N10 fallback duplicate input",
+        "N9N10 fallback equal keys with different words"
+      ],
+      "unsatisfied_covers": [
+        "N10 fallback original returns"
+      ],
+      "overlay": [
+        "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+        "a637b4b85d61e87f317496aad881753d8f75e65d"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_invariant",
+        "kani_smallsort_insert_loop_step_control"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "n10_loop_step",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "FAILED",
+      "assertion_label": "Checkinvariantafterstepforloop",
+      "geometry": {
+        "backing": 12,
+        "base": 1,
+        "length": 10,
+        "rel": [
+          1,
+          9
+        ],
+        "offset": 1,
+        "frame": [
+          0,
+          11
+        ]
+      },
+      "anchors": [
+        {
+          "name": "expected_failure",
+          "file": "smallsort.rs",
+          "lines": [
+            788,
+            825
+          ],
+          "class": "loop_invariant_step",
+          "description": null,
+          "marker": "Checkinvariantafterstepforloop",
+          "function": "insertion_sort_shift_left",
+          "status": "FAILURE",
+          "select_status": true
+        },
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            679
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            690,
+            695
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            707,
+            712
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n9_n10.rs",
+          "lines": [
+            451,
+            451
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_SESSION",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n9_n10.rs",
+          "lines": [
+            452,
+            452
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_REGIONS",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "require_assigns": false,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 815,
+        "probe_line": 786,
+        "base_line": 767,
+        "loop_lines": [
+          812,
+          825
+        ],
+        "base_loop_lines": [
+          764,
+          770
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "n10_model": null,
+      "require_reached_safety": true,
+      "loop_contract": {
+        "mode": "step_control",
+        "has_loop_contracts": true,
+        "file": "smallsort.rs",
+        "lines": [
+          788,
+          825
+        ],
+        "function": "insertion_sort_shift_left",
+        "instance": {
+          "pretty": "slice::sort::shared::smallsort::insertion_sort_shift_left::<u64, for<'a, 'b> fn(&'a u64, &'b u64) -> bool>",
+          "v0": "_RINv(?:Nt)+Cs[0-9A-Za-z]+_4core5slice4sort6shared9smallsort25insertion_sort_shift_leftyFG0_RL1_yRL0_yEbE[0-9A-Za-z_]*"
+        },
+        "head_classes": [
+          "loop_invariant_base",
+          "loop_invariant_step",
+          "loop_decreases",
+          "loop_assigns"
+        ],
+        "heads": 1,
+        "dfcc": "--apply-loop-contracts"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "header_line": 723,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              668,
+              679
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              680,
+              686
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              690,
+              695
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              696,
+              703
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              707,
+              712
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              713,
+              722
+            ]
+          }
+        ],
+        "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+        "cfg": [
+          "kani_smallsort_fallback_n9_n10",
+          "kani_smallsort_insert_loop_invariant",
+          "kani_smallsort_insert_loop_step_control"
+        ]
+      },
+      "gate": {
+        "role": "leaf_reference"
+      }
+    },
+    {
+      "id": "n10_loop_no_suffix",
+      "slot": "N10-LOOP-NO-SUFFIX",
+      "kind": "no_suffix",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "role": "Original",
+      "check": null,
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "stubs": [],
+      "covers": [
+        "N10 fallback original returns",
+        "N9N10 fallback sorted input",
+        "N9N10 fallback strictly descending input",
+        "N9N10 fallback duplicate input",
+        "N9N10 fallback equal keys with different words"
+      ],
+      "unsatisfied_covers": [],
+      "overlay": [
+        "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+        "a637b4b85d61e87f317496aad881753d8f75e65d"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_invariant",
+        "kani_smallsort_insert_loop_no_suffix"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "n10_loop_no_suffix",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 12,
+        "base": 1,
+        "length": 10,
+        "rel": [
+          1,
+          9
+        ],
+        "offset": 1,
+        "frame": [
+          0,
+          11
+        ]
+      },
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            679
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            690,
+            695
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            707,
+            712
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n9_n10.rs",
+          "lines": [
+            451,
+            451
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_SESSION",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n9_n10.rs",
+          "lines": [
+            452,
+            452
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_REGIONS",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n9_n10.rs",
+          "lines": [
+            456,
+            464
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_POST",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "require_assigns": false,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 815,
+        "probe_line": 786,
+        "base_line": 767,
+        "loop_lines": [
+          812,
+          825
+        ],
+        "base_loop_lines": [
+          764,
+          770
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "n10_model": null,
+      "require_reached_safety": true,
+      "loop_contract": {
+        "mode": "positive",
+        "has_loop_contracts": true,
+        "file": "smallsort.rs",
+        "lines": [
+          788,
+          825
+        ],
+        "function": "insertion_sort_shift_left",
+        "instance": {
+          "pretty": "slice::sort::shared::smallsort::insertion_sort_shift_left::<u64, for<'a, 'b> fn(&'a u64, &'b u64) -> bool>",
+          "v0": "_RINv(?:Nt)+Cs[0-9A-Za-z]+_4core5slice4sort6shared9smallsort25insertion_sort_shift_leftyFG0_RL1_yRL0_yEbE[0-9A-Za-z_]*"
+        },
+        "head_classes": [
+          "loop_invariant_base",
+          "loop_invariant_step",
+          "loop_decreases",
+          "loop_assigns"
+        ],
+        "heads": 1,
+        "dfcc": "--apply-loop-contracts"
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "header_line": 723,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              668,
+              679
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              680,
+              686
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              690,
+              695
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              696,
+              703
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              707,
+              712
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              713,
+              722
+            ]
+          }
+        ],
+        "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+        "cfg": [
+          "kani_smallsort_fallback_n9_n10",
+          "kani_smallsort_insert_loop_invariant",
+          "kani_smallsort_insert_loop_no_suffix"
+        ]
+      },
+      "gate": {
+        "role": "leaf_reference"
+      }
+    },
+    {
+      "id": "n10_original_reference",
+      "slot": "N10-ORIGINAL-REFERENCE",
+      "kind": "probe",
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "role": "Original",
+      "check": null,
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "stubs": [],
+      "covers": [
+        "N10 fallback original returns",
+        "N9N10 fallback sorted input",
+        "N9N10 fallback strictly descending input",
+        "N9N10 fallback duplicate input",
+        "N9N10 fallback equal keys with different words"
+      ],
+      "unsatisfied_covers": [],
+      "overlay": [
+        "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+        "a637b4b85d61e87f317496aad881753d8f75e65d"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10"
+      ],
+      "object_bits": 12,
+      "seconds": 205,
+      "unwind": 36,
+      "obligation": "n10_bounded_reference",
+      "counter_encoding": "u8",
+      "inspect_write_set": false,
+      "expected_verdict": "VERIFIED",
+      "assertion_label": null,
+      "geometry": {
+        "backing": 12,
+        "base": 1,
+        "length": 10,
+        "rel": [
+          1,
+          9
+        ],
+        "offset": 1,
+        "frame": [
+          0,
+          11
+        ]
+      },
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            679
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            690,
+            695
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            707,
+            712
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n9_n10.rs",
+          "lines": [
+            451,
+            451
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_SESSION",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n9_n10.rs",
+          "lines": [
+            452,
+            452
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_REGIONS",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n9_n10.rs",
+          "lines": [
+            456,
+            464
+          ],
+          "class": "assertion",
+          "description": "N10_FALLBACK_ORIGINAL_POST",
+          "marker": null,
+          "function": "n10_fallback_original",
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "require_assigns": false,
+      "call_site": {
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "line": 815,
+        "probe_line": 786,
+        "base_line": 767,
+        "loop_lines": [
+          812,
+          825
+        ],
+        "base_loop_lines": [
+          764,
+          770
+        ],
+        "function": "insertion_sort_shift_left"
+      },
+      "n10_model": null,
+      "require_reached_safety": true,
+      "loop_contract": {
+        "mode": "absent",
+        "has_loop_contracts": false
+      },
+      "contract": {
+        "target": "core::slice::sort::shared::smallsort::insert_tail",
+        "file": "library/core/src/slice/sort/shared/smallsort.rs",
+        "header_line": 723,
+        "clauses": [
+          {
+            "kind": "requires",
+            "lines": [
+              668,
+              679
+            ]
+          },
+          {
+            "kind": "modifies",
+            "lines": [
+              680,
+              686
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              690,
+              695
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              696,
+              703
+            ]
+          },
+          {
+            "kind": "requires",
+            "lines": [
+              707,
+              712
+            ]
+          },
+          {
+            "kind": "ensures",
+            "lines": [
+              713,
+              722
+            ]
+          }
+        ],
+        "sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+        "cfg": [
+          "kani_smallsort_fallback_n9_n10"
+        ]
+      },
+      "gate": {
+        "role": "leaf_reference"
+      }
+    }
+  ],
+  "argv": {
+    "n10_loop_invariant": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "-Z",
+      "export-json",
+      "--export-json",
+      "<work>/export.json",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ],
+    "n10_loop_step_control": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "-Z",
+      "export-json",
+      "--export-json",
+      "<work>/export.json",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ],
+    "n10_loop_no_suffix": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "-Z",
+      "export-json",
+      "--export-json",
+      "<work>/export.json",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ],
+    "n10_original_reference": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "-Z",
+      "export-json",
+      "--export-json",
+      "<work>/export.json",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ]
+  },
+  "slot_env": {
+    "n10_loop_invariant": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    },
+    "n10_loop_step_control": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant --cfg=kani_smallsort_insert_loop_step_control",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    },
+    "n10_loop_no_suffix": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant --cfg=kani_smallsort_insert_loop_no_suffix",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    },
+    "n10_original_reference": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    }
+  }
+}

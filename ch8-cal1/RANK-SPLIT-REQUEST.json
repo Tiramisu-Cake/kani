@@ -1,0 +1,2136 @@
+{
+  "schema": "smallsort-n10-rank-split-v1",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "ledger": "Item 2",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "tree_variable": "CH8_INSERT_LOOP_N10_RANK_SPLIT_TRIGGER_TREE",
+  "std_base": [
+    "ba127f03ae0e850257ffa8f280a82c53b784b289",
+    "d86ab26b91860be1619448d8189dd031469f7d06"
+  ],
+  "bundle": "fallback-overlay.bundle",
+  "bundle_sha256": "ff043ff23158a853be3ce8ca3272bd3eec3f51be56d7f7e7d334f4965d7c8c01",
+  "stock_tool": [
+    "87c87010eda7797d7fa14033ca68bcbe17184a63",
+    "dc193aee93e8b6f2764ae49705337d62e5611540"
+  ],
+  "tool": [
+    "d55088a7481dac83002739f5cafc4aa4214d0c11",
+    "fee7a80e8e0893449fd685ce0772f9f7b100278e"
+  ],
+  "kani_patch_sha256": "bffe9c66af1c31bd9828a1c6242d74d3f0c67b31a313959a4b0b48befe5796a6",
+  "verify_z": [
+    "unstable-options",
+    "function-contracts",
+    "mem-predicates",
+    "float-lib",
+    "c-ffi",
+    "loop-contracts",
+    "quantifiers",
+    "stubbing"
+  ],
+  "cbmc_tag": "cbmc-6.11.0",
+  "cbmc_source": [
+    "820ff0f555b43fb78e0cd9332e498461bd14244b",
+    "f0ad812df55d12ae6da4896a28b6476043308f7f"
+  ],
+  "cbmc_patches": {
+    "timing": {
+      "file": "cbmc-6.11.0-dfcc-timing.patch",
+      "sha256": "f223d9b9d366d1ca53ea5e3ec31657e47553ec5915913d18e3d11deebde6c90f",
+      "tree": "497f87fff25a967e4ea35bdc9397430726140b08"
+    },
+    "candidate": {
+      "file": "cbmc-6.11.0-dfcc-inference.patch",
+      "sha256": "1308e6363ebba1bf0ecbd4549daa6164dd0bdfa99cf8ecd8bee6017b2c663b43",
+      "tree": "9fbbc9671e161431203935e7cc75c7053c9ae69e"
+    }
+  },
+  "build": {
+    "cmake_flags": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DWITH_JBMC=OFF",
+      "-DWITH_MEMORY_ANALYZER=OFF",
+      "-Denable_cbmc_tests=OFF",
+      "-Dsat_impl=cadical"
+    ],
+    "jobs": 3,
+    "target": "goto-instrument"
+  },
+  "diagnostic": {
+    "id": "annotated",
+    "stdlib": [
+      "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+      "a637b4b85d61e87f317496aad881753d8f75e65d"
+    ],
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10",
+      "kani_smallsort_insert_loop_invariant"
+    ],
+    "source_run": {
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "harness_symbol": "_RNvNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1021n10_fallback_original",
+      "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10.rs"
+    },
+    "env": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    },
+    "codegen_argv": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "--only-codegen",
+      "--keep-temps",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ],
+    "expected_has_loop_contracts": true,
+    "driver_contract_pass": "LOOP_CONTRACTS",
+    "phase_order": [
+      "codegen",
+      "specialize",
+      "bind",
+      "dfcc_loop",
+      "inspect",
+      "add_library",
+      "undefined_functions",
+      "rewrite_backedges",
+      "cbmc",
+      "project"
+    ],
+    "replace": [
+      "core::slice::sort::shared::smallsort::insert_tail"
+    ],
+    "check": null,
+    "unwind": 36,
+    "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+    "expected_cbmc_verdict": "SUCCESS",
+    "phase_seconds": {
+      "codegen": 160,
+      "specialize": 35,
+      "bind": 40,
+      "dfcc_loop": 120,
+      "add_library": 35,
+      "undefined_functions": 35,
+      "rewrite_backedges": 35,
+      "cbmc": 1200,
+      "project": 90,
+      "inspect": 60
+    },
+    "window_seconds": 1920,
+    "anchors": [
+      {
+        "name": "replaced_safety_requires",
+        "file": "smallsort.rs",
+        "lines": [
+          668,
+          679
+        ],
+        "class": "assertion",
+        "description": null,
+        "marker": "insert_tail_contract_len(begin,tail)>1",
+        "function": null,
+        "status": "SUCCESS",
+        "select_status": false
+      },
+      {
+        "name": "replaced_n8_requires",
+        "file": "smallsort.rs",
+        "lines": [
+          690,
+          695
+        ],
+        "class": "assertion",
+        "description": null,
+        "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+        "function": null,
+        "status": "SUCCESS",
+        "select_status": false
+      },
+      {
+        "name": "replaced_n10_requires",
+        "file": "smallsort.rs",
+        "lines": [
+          707,
+          712
+        ],
+        "class": "assertion",
+        "description": null,
+        "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+        "function": null,
+        "status": "SUCCESS",
+        "select_status": false
+      },
+      {
+        "name": "session",
+        "file": "n9_n10.rs",
+        "lines": [
+          451,
+          451
+        ],
+        "class": "assertion",
+        "description": "N10_FALLBACK_ORIGINAL_SESSION",
+        "marker": null,
+        "function": "n10_fallback_original",
+        "status": "SUCCESS",
+        "select_status": false
+      },
+      {
+        "name": "regions",
+        "file": "n9_n10.rs",
+        "lines": [
+          452,
+          452
+        ],
+        "class": "assertion",
+        "description": "N10_FALLBACK_ORIGINAL_REGIONS",
+        "marker": null,
+        "function": "n10_fallback_original",
+        "status": "SUCCESS",
+        "select_status": false
+      },
+      {
+        "name": "post",
+        "file": "n9_n10.rs",
+        "lines": [
+          456,
+          464
+        ],
+        "class": "assertion",
+        "description": "N10_FALLBACK_ORIGINAL_POST",
+        "marker": null,
+        "function": "n10_fallback_original",
+        "status": "SUCCESS",
+        "select_status": false
+      }
+    ],
+    "covers": {
+      "N10 fallback original returns": "SATISFIED",
+      "N9N10 fallback sorted input": "SATISFIED",
+      "N9N10 fallback strictly descending input": "SATISFIED",
+      "N9N10 fallback duplicate input": "SATISFIED",
+      "N9N10 fallback equal keys with different words": "SATISFIED"
+    },
+    "cover_source": [
+      "n9_n10.rs",
+      1,
+      530
+    ],
+    "expected_verdict": "SUCCESS",
+    "forecast": "TIMEOUT_IN_SYMEX_PLAUSIBLE"
+  },
+  "historical": {
+    "annotated_input": {
+      "run_id": "48749135756",
+      "sha256": "31a30b664719de5fa7ea1556a37a95c322d29d4dffdeb7b0ef006c295c06331e",
+      "bytes": 5451431
+    }
+  },
+  "phase_argv": {
+    "specialize": [
+      "<goto-cc>",
+      "<linked>",
+      "--function",
+      "<harness>",
+      "-o",
+      "<before>"
+    ],
+    "dfcc_loop": [
+      "<goto-instrument>",
+      "--dfcc",
+      "<harness>",
+      "--no-malloc-may-fail",
+      "--apply-loop-contracts",
+      "--loop-contracts-no-unwind",
+      "--disable-loop-contracts-side-effect-check",
+      "<before>",
+      "<after>"
+    ],
+    "add_library": [
+      "<goto-instrument>",
+      "--add-library",
+      "--no-malloc-may-fail",
+      "<after>",
+      "<library>"
+    ],
+    "undefined_functions": [
+      "<goto-instrument>",
+      "--generate-function-body-options",
+      "assert-false-assume-false",
+      "--generate-function-body",
+      ".*",
+      "--drop-unused-functions",
+      "<library>",
+      "<defined>"
+    ],
+    "rewrite_backedges": [
+      "<goto-instrument>",
+      "--ensure-one-backedge-per-target",
+      "<defined>",
+      "<cbmc-input>"
+    ],
+    "cbmc": [
+      "<cbmc>",
+      "--no-malloc-may-fail",
+      "--no-undefined-shift-check",
+      "--no-signed-overflow-check",
+      "--nan-check",
+      "--no-self-loops-to-assumptions",
+      "--no-pointer-primitive-check",
+      "--unwind",
+      "36",
+      "--sat-solver",
+      "cadical",
+      "--slice-formula",
+      "--object-bits",
+      "12",
+      "<cbmc-input>",
+      "--verbosity",
+      "8",
+      "--json-ui"
+    ]
+  },
+  "cbmc_regressions": [
+    "loop_assigns-01",
+    "loop_assigns-04",
+    "loop_assigns-slice-upto-pass",
+    "loop_assigns-slice-upto-fail",
+    "loop_assigns_inference-01",
+    "loop_assigns_inference-02",
+    "loop_assigns_inference-03",
+    "loop_assigns_inference-04",
+    "loop_assigns_inference-05",
+    "loop_assigns-fail",
+    "invar_check_nested_loops",
+    "variant_missing_invariant_warning",
+    "loop_contracts_reject_inner_loops_without_contracts"
+  ],
+  "cbmc_isolated_cases": [
+    "explicit",
+    "mixed",
+    "inferred"
+  ],
+  "kani_regressions": [
+    "decreases_with_modifies",
+    "loop_modifies_empty",
+    "loop_modifies_empty_fail",
+    "loop_modifies_nested",
+    "decreases_nested_loops",
+    "loop_in_generic_function_closure",
+    "loop_in_generic_function_fn_item",
+    "loop_in_generic_function_fn_ptr",
+    "loop_in_generic_function_fn_ptr_fail"
+  ],
+  "limits": {
+    "job_seconds": 20880,
+    "init_seconds": 3600,
+    "build_seconds": 4200,
+    "prepare_seconds": 3780,
+    "measure_seconds": 4200,
+    "cbmc_regressions_seconds": 2100,
+    "kani_regressions_seconds": 2400,
+    "finalize_seconds": 360,
+    "upload_seconds": 240,
+    "dfcc_seconds": 1200,
+    "dfcc_kib": 12582912,
+    "reserve_kib": 2097152,
+    "build_kib": 10485760,
+    "group_kib": 4194304,
+    "sample_interval_seconds": 0.3,
+    "chain_cold_seconds": 480,
+    "chain_envelope_seconds": 585,
+    "inspect_seconds": 60,
+    "compare_seconds": 120,
+    "cbmc_regression_case_seconds": 35,
+    "kani_regression_case_seconds": 120,
+    "stdout_bytes": 16777216,
+    "cbmc_stdout_bytes": 1610612736,
+    "stderr_bytes": 4194304,
+    "capture_disk_reserve_bytes": 536870912,
+    "goto_bytes": 536870912,
+    "member_bytes": 4194304,
+    "receipt_bytes": 33554432
+  },
+  "boundaries": {
+    "init": 3600,
+    "build": 7800,
+    "cbmc_regressions": 9900,
+    "prepare": 13680,
+    "kani_regressions": 16080,
+    "measure": 20280,
+    "finalize": 20640
+  },
+  "rank_overlay": {
+    "file": "rank-split-overlay.bundle",
+    "sha256": "4c4a656d9b34d4e0cfad66185372877f34affff1b260f1faa0004ea5d16219a0",
+    "chain": [
+      [
+        "6cb8bce37377a6eb6867848c638fbd44472e22fb",
+        "8d330eab53608b26cdfabb9ffabb15a88cbde858"
+      ],
+      [
+        "9e393742492b326459a4230758f6a6e8e7a9913c",
+        "814b62f4cf3ec28828fe8f258a4238d904194b54"
+      ],
+      [
+        "35a287b97f3ca618b47b5fba17af92f728e036e4",
+        "814b62f4cf3ec28828fe8f258a4238d904194b54"
+      ],
+      [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ]
+    ],
+    "changed_paths": [
+      "library/core/Cargo.toml",
+      "library/core/src/slice/sort/shared/smallsort.rs",
+      "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10.rs",
+      "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+    ],
+    "prerequisite": [
+      "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+      "a637b4b85d61e87f317496aad881753d8f75e65d"
+    ]
+  },
+  "pilot": [
+    1,
+    5,
+    9
+  ],
+  "remainder": [
+    2,
+    3,
+    4,
+    6,
+    7,
+    8
+  ],
+  "ranks": [
+    {
+      "id": "r1",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"1\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_1",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_1",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"1\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_1",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 1,
+      "tail_offset": 1,
+      "modifies_len": 2,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {
+        "N10 cost split returns at rank 1": "SATISFIED"
+      },
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r5",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"5\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_5",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_5",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"5\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_5",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 5,
+      "tail_offset": 5,
+      "modifies_len": 6,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r9",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"9\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_9",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_9",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"9\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_9",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 9,
+      "tail_offset": 9,
+      "modifies_len": 10,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {
+        "N10 cost split returns at rank 9": "SATISFIED"
+      },
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r2",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"2\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_2",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_2",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"2\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_2",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 2,
+      "tail_offset": 2,
+      "modifies_len": 3,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r3",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"3\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_3",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_3",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"3\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_3",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 3,
+      "tail_offset": 3,
+      "modifies_len": 4,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r4",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"4\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_4",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_4",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"4\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_4",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 4,
+      "tail_offset": 4,
+      "modifies_len": 5,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r6",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"6\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_6",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_6",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"6\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_6",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 6,
+      "tail_offset": 6,
+      "modifies_len": 7,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r7",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"7\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_7",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_7",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"7\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_7",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 7,
+      "tail_offset": 7,
+      "modifies_len": 8,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    },
+    {
+      "id": "r8",
+      "stdlib": [
+        "ef0a606db70bac54480b3ffc4adfec6130f3d88f",
+        "bea185491a423cbab651cf0a53991c42d2565c0e"
+      ],
+      "cfg": [
+        "kani_smallsort_fallback_n9_n10",
+        "kani_smallsort_insert_loop_rank_split",
+        "kani_smallsort_insert_loop_rank=\"8\""
+      ],
+      "source_run": {
+        "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_8",
+        "harness_symbol": "_RNvNtNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1014n10_cost_split10n10_rank_8",
+        "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10/n10_cost_split.rs"
+      },
+      "env": {
+        "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_rank_split --cfg=kani_smallsort_insert_loop_rank=\"8\"",
+        "KANI_JOBS": "1",
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "KANI_FLAGS": null,
+        "KANI_ARGS": null
+      },
+      "codegen_argv": [
+        "<tool>/scripts/kani",
+        "verify-std",
+        "-Z",
+        "unstable-options",
+        "-Z",
+        "function-contracts",
+        "-Z",
+        "mem-predicates",
+        "-Z",
+        "float-lib",
+        "-Z",
+        "c-ffi",
+        "-Z",
+        "loop-contracts",
+        "-Z",
+        "quantifiers",
+        "-Z",
+        "stubbing",
+        "--no-assert-contracts",
+        "--harness",
+        "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_cost_split::n10_rank_8",
+        "--exact",
+        "--jobs=1",
+        "--output-format=regular",
+        "--verbose",
+        "--target-dir",
+        "<work>/kani-target",
+        "--only-codegen",
+        "--keep-temps",
+        "<std>/library",
+        "--cbmc-args",
+        "--object-bits",
+        "12"
+      ],
+      "expected_has_loop_contracts": false,
+      "driver_contract_pass": "SKIPPED",
+      "phase_order": [
+        "codegen",
+        "specialize",
+        "bind",
+        "dfcc_loop",
+        "add_library",
+        "undefined_functions",
+        "rewrite_backedges",
+        "cbmc",
+        "project"
+      ],
+      "replace": [
+        "core::slice::sort::shared::smallsort::insert_tail"
+      ],
+      "check": null,
+      "unwind": 36,
+      "rank": 8,
+      "tail_offset": 8,
+      "modifies_len": 9,
+      "phase_seconds": {
+        "codegen": 110,
+        "specialize": 20,
+        "bind": 20,
+        "dfcc_loop": 45,
+        "add_library": 20,
+        "undefined_functions": 20,
+        "rewrite_backedges": 20,
+        "cbmc": 70,
+        "project": 35
+      },
+      "window_seconds": 225,
+      "anchors": [
+        {
+          "name": "replaced_safety_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "insert_tail_contract_len(begin,tail)>1",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n8_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::N8Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "replaced_n10_requires",
+          "file": "smallsort.rs",
+          "lines": [
+            668,
+            730
+          ],
+          "class": "assertion",
+          "description": null,
+          "marker": "fallback_n8::n9_n10::N10Model<T,F>>::tail_pre(",
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "session",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_SESSION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "regions",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_REGION",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        },
+        {
+          "name": "post",
+          "file": "n10_cost_split.rs",
+          "lines": [
+            1,
+            123
+          ],
+          "class": "assertion",
+          "description": "N10_COST_SPLIT_POST",
+          "marker": null,
+          "function": null,
+          "status": "SUCCESS",
+          "select_status": false
+        }
+      ],
+      "covers": {},
+      "cover_source": [
+        "n10_cost_split.rs",
+        1,
+        123
+      ],
+      "expected_verdict": "SUCCESS",
+      "forecast_cbmc_seconds": 15,
+      "reference_contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1"
+    }
+  ],
+  "rank_preflight": {
+    "id": "r1",
+    "window_seconds": 180,
+    "restore_reserve_seconds": 30
+  }
+}

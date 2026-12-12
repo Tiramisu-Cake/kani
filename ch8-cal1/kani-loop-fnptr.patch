@@ -1,0 +1,302 @@
+diff --git a/kani-compiler/src/kani_middle/transform/loop_contracts.rs b/kani-compiler/src/kani_middle/transform/loop_contracts.rs
+index bf9a14b81..74a08edad 100644
+--- a/kani-compiler/src/kani_middle/transform/loop_contracts.rs
++++ b/kani-compiler/src/kani_middle/transform/loop_contracts.rs
+@@ -23,7 +23,7 @@
+     VarDebugInfoContents, WithRetag,
+ };
+ use rustc_public::rustc_internal;
+-use rustc_public::ty::{FnDef, GenericArgKind, MirConst, RigidTy, TyKind, UintTy};
++use rustc_public::ty::{FnDef, GenericArgKind, MirConst, RigidTy, UintTy};
+ use rustc_span::Symbol;
+ use std::collections::{HashMap, HashSet, VecDeque};
+ use std::fmt::Debug;
+@@ -1604,25 +1604,23 @@ fn transform_bb(&mut self, tcx: TyCtxt, new_body: &mut MutableBody, bb_idx: usiz
+                     );
+                 }
+                 let GenericArgKind::Type(arg_ty) = genarg.0[0] else { return false };
+-                let TyKind::RigidTy(RigidTy::Closure(_, genarg)) = arg_ty.kind() else {
++                // The generic args of the closure of the invariant are the generic args of the
++                // function that contains the loop, followed by the closure kind, the closure
++                // signature as a function pointer and the tuple of the captures (see `ClosureArgs`
++                // in rustc). Take the captures from the rustc internal type: the generic args of
++                // the function may be function pointers too.
++                let rustc_middle::ty::TyKind::Closure(_, closure_args) =
++                    rustc_internal::internal(tcx, arg_ty).kind()
++                else {
++                    return false;
++                };
++                let rustc_middle::ty::TyKind::Tuple(captures) =
++                    closure_args.as_closure().tupled_upvars_ty().kind()
++                else {
+                     return false;
+                 };
+-                // We look for the args' types of the kani_register_loop_contract function
+-                // They are always stored in a tuple, which is next to the FnPtr generic args of kani_registered_loop_contract fn
+-                // All the generic args before the FnPtr are from the outer function
+-                let mut fnptrpos = 0;
+-                for (i, arg) in genarg.0.iter().enumerate() {
+-                    if let GenericArgKind::Type(arg_ty) = arg
+-                        && let TyKind::RigidTy(RigidTy::FnPtr(_)) = arg_ty.kind()
+-                    {
+-                        fnptrpos = i;
+-                        break;
+-                    }
+-                }
+-                let GenericArgKind::Type(arg_ty) = genarg.0[fnptrpos + 1] else { return false };
+-                let TyKind::RigidTy(RigidTy::Tuple(args)) = arg_ty.kind() else { return false };
+                 // Check if the invariant involves any local variable
+-                if !args.is_empty() {
++                if !captures.is_empty() {
+                     let ori_condition_bb_idx =
+                         new_body.blocks()[terminator_target.unwrap()].terminator.successors()[1];
+                     self.make_invariant_closure_alive(new_body, ori_condition_bb_idx);
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_closure.expected b/tests/expected/loop-contract/loop_in_generic_function_closure.expected
+new file mode 100644
+index 000000000..0bb769b39
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_closure.expected
+@@ -0,0 +1,13 @@
++>.loop_invariant_base.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant before entry for loop countdown::<u64,
++
++>.loop_invariant_step.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant after step for loop countdown::<u64,
++
++>.loop_decreases.1\
++	 - Status: SUCCESS\
++	 - Description: "Check variant decreases after step for loop countdown::<u64,
++
++VERIFICATION:- SUCCESSFUL
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_closure.rs b/tests/expected/loop-contract/loop_in_generic_function_closure.rs
+new file mode 100644
+index 000000000..aaf710bdf
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_closure.rs
+@@ -0,0 +1,36 @@
++// Copyright Kani Contributors
++// SPDX-License-Identifier: Apache-2.0 OR MIT
++
++// kani-flags: -Z loop-contracts
++
++//! Check a loop contract in a generic function whose generic argument is a closure.
++//! Control case of `loop_in_generic_function_fn_ptr.rs`.
++
++#![feature(proc_macro_hygiene)]
++#![feature(stmt_expr_attributes)]
++
++fn countdown<T, F: FnMut(&T, &T) -> bool>(x: &T, is_less: &mut F, mut remaining: u8) -> u8 {
++    // Calling the comparison before the loop keeps the loop free of calls.
++    let _ = is_less(x, x);
++    kani::assume(remaining <= 4);
++    #[kani::loop_invariant(remaining <= 4)]
++    #[kani::loop_modifies(&remaining)]
++    #[kani::loop_decreases(remaining)]
++    while remaining != 0 {
++        remaining -= 1;
++    }
++    remaining
++}
++
++fn less(a: &u64, b: &u64) -> bool {
++    a < b
++}
++
++#[kani::proof]
++#[kani::unwind(6)]
++fn closure_harness() {
++    let x: u64 = kani::any();
++    let mut is_less = |a: &u64, b: &u64| less(a, b);
++    let remaining = countdown(&x, &mut is_less, kani::any());
++    assert!(remaining == 0);
++}
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_fn_item.expected b/tests/expected/loop-contract/loop_in_generic_function_fn_item.expected
+new file mode 100644
+index 000000000..0bb769b39
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_fn_item.expected
+@@ -0,0 +1,13 @@
++>.loop_invariant_base.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant before entry for loop countdown::<u64,
++
++>.loop_invariant_step.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant after step for loop countdown::<u64,
++
++>.loop_decreases.1\
++	 - Status: SUCCESS\
++	 - Description: "Check variant decreases after step for loop countdown::<u64,
++
++VERIFICATION:- SUCCESSFUL
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_fn_item.rs b/tests/expected/loop-contract/loop_in_generic_function_fn_item.rs
+new file mode 100644
+index 000000000..055a43b0b
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_fn_item.rs
+@@ -0,0 +1,36 @@
++// Copyright Kani Contributors
++// SPDX-License-Identifier: Apache-2.0 OR MIT
++
++// kani-flags: -Z loop-contracts
++
++//! Check a loop contract in a generic function whose generic argument is a function item.
++//! Control case of `loop_in_generic_function_fn_ptr.rs`.
++
++#![feature(proc_macro_hygiene)]
++#![feature(stmt_expr_attributes)]
++
++fn countdown<T, F: FnMut(&T, &T) -> bool>(x: &T, is_less: &mut F, mut remaining: u8) -> u8 {
++    // Calling the comparison before the loop keeps the loop free of calls.
++    let _ = is_less(x, x);
++    kani::assume(remaining <= 4);
++    #[kani::loop_invariant(remaining <= 4)]
++    #[kani::loop_modifies(&remaining)]
++    #[kani::loop_decreases(remaining)]
++    while remaining != 0 {
++        remaining -= 1;
++    }
++    remaining
++}
++
++fn less(a: &u64, b: &u64) -> bool {
++    a < b
++}
++
++#[kani::proof]
++#[kani::unwind(6)]
++fn fn_item_harness() {
++    let x: u64 = kani::any();
++    let mut is_less = less;
++    let remaining = countdown(&x, &mut is_less, kani::any());
++    assert!(remaining == 0);
++}
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_fn_ptr.expected b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr.expected
+new file mode 100644
+index 000000000..0bb769b39
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr.expected
+@@ -0,0 +1,13 @@
++>.loop_invariant_base.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant before entry for loop countdown::<u64,
++
++>.loop_invariant_step.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant after step for loop countdown::<u64,
++
++>.loop_decreases.1\
++	 - Status: SUCCESS\
++	 - Description: "Check variant decreases after step for loop countdown::<u64,
++
++VERIFICATION:- SUCCESSFUL
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_fn_ptr.rs b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr.rs
+new file mode 100644
+index 000000000..4dbc6804e
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr.rs
+@@ -0,0 +1,39 @@
++// Copyright Kani Contributors
++// SPDX-License-Identifier: Apache-2.0 OR MIT
++
++// kani-flags: -Z loop-contracts
++
++//! Check a loop contract in a generic function whose generic argument is a function pointer.
++//! The generic arguments of the function come first in the generic arguments of the closure of
++//! the loop invariant, so the function pointer must not be taken for the signature of the closure.
++//! The loop is bounded, so if the contract were not applied, the unwinding would succeed without
++//! any loop contract check.
++
++#![feature(proc_macro_hygiene)]
++#![feature(stmt_expr_attributes)]
++
++fn countdown<T, F: FnMut(&T, &T) -> bool>(x: &T, is_less: &mut F, mut remaining: u8) -> u8 {
++    // Calling the comparison before the loop keeps the loop free of calls.
++    let _ = is_less(x, x);
++    kani::assume(remaining <= 4);
++    #[kani::loop_invariant(remaining <= 4)]
++    #[kani::loop_modifies(&remaining)]
++    #[kani::loop_decreases(remaining)]
++    while remaining != 0 {
++        remaining -= 1;
++    }
++    remaining
++}
++
++fn less(a: &u64, b: &u64) -> bool {
++    a < b
++}
++
++#[kani::proof]
++#[kani::unwind(6)]
++fn fn_ptr_harness() {
++    let x: u64 = kani::any();
++    let mut is_less: fn(&u64, &u64) -> bool = less;
++    let remaining = countdown(&x, &mut is_less, kani::any());
++    assert!(remaining == 0);
++}
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.expected b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.expected
+new file mode 100644
+index 000000000..cc37356bb
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.expected
+@@ -0,0 +1,13 @@
++>.loop_invariant_base.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant before entry for loop countup::<u64,
++
++>.loop_invariant_step.1\
++	 - Status: SUCCESS\
++	 - Description: "Check invariant after step for loop countup::<u64,
++
++>.loop_decreases.1\
++	 - Status: FAILURE\
++	 - Description: "Check variant decreases after step for loop countup::<u64,
++
++VERIFICATION:- FAILED
+diff --git a/tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.rs b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.rs
+new file mode 100644
+index 000000000..903eb0ca0
+--- /dev/null
++++ b/tests/expected/loop-contract/loop_in_generic_function_fn_ptr_fail.rs
+@@ -0,0 +1,38 @@
++// Copyright Kani Contributors
++// SPDX-License-Identifier: Apache-2.0 OR MIT
++
++// kani-flags: -Z loop-contracts
++
++//! Check that the decreases clause of a loop in a generic function whose generic argument is a
++//! function pointer is checked: the measure increases, so the decreases check fails, while the
++//! loop invariant holds and nothing overflows.
++
++#![feature(proc_macro_hygiene)]
++#![feature(stmt_expr_attributes)]
++
++fn countup<T, F: FnMut(&T, &T) -> bool>(x: &T, is_less: &mut F, mut remaining: u8) -> u8 {
++    // Calling the comparison before the loop keeps the loop free of calls.
++    let _ = is_less(x, x);
++    kani::assume(remaining <= 4);
++    #[kani::loop_invariant(remaining <= 4)]
++    #[kani::loop_modifies(&remaining)]
++    #[kani::loop_decreases(remaining)]
++    while remaining < 4 {
++        // Bug: the measure increases instead of decreasing.
++        remaining += 1;
++    }
++    remaining
++}
++
++fn less(a: &u64, b: &u64) -> bool {
++    a < b
++}
++
++#[kani::proof]
++#[kani::unwind(6)]
++fn fn_ptr_wrong_decreases_harness() {
++    let x: u64 = kani::any();
++    let mut is_less: fn(&u64, &u64) -> bool = less;
++    let remaining = countup(&x, &mut is_less, kani::any());
++    assert!(remaining == 4);
++}

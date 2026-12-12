@@ -1,0 +1,287 @@
+{
+  "schema": "smallsort-n10-dfcc-patch-v1",
+  "status": "READY_FOR_REVIEW",
+  "go": "NOT_GRANTED",
+  "proof_credit": "NONE",
+  "ledger": "Item 2",
+  "fork": "Tiramisu-Cake/kani",
+  "ref": "refs/heads/uninit-ci/ch8-q-pilot-v1",
+  "trigger_parent": "467af9cb8dba0e3be78a8d7d07672a1943c4806b",
+  "tree_variable": "CH8_INSERT_LOOP_N10_DFCC_PATCH_TRIGGER_TREE",
+  "std_base": [
+    "ba127f03ae0e850257ffa8f280a82c53b784b289",
+    "d86ab26b91860be1619448d8189dd031469f7d06"
+  ],
+  "bundle": "fallback-overlay.bundle",
+  "bundle_sha256": "ff043ff23158a853be3ce8ca3272bd3eec3f51be56d7f7e7d334f4965d7c8c01",
+  "stock_tool": [
+    "87c87010eda7797d7fa14033ca68bcbe17184a63",
+    "dc193aee93e8b6f2764ae49705337d62e5611540"
+  ],
+  "tool": [
+    "d55088a7481dac83002739f5cafc4aa4214d0c11",
+    "fee7a80e8e0893449fd685ce0772f9f7b100278e"
+  ],
+  "kani_patch_sha256": "bffe9c66af1c31bd9828a1c6242d74d3f0c67b31a313959a4b0b48befe5796a6",
+  "verify_z": [
+    "unstable-options",
+    "function-contracts",
+    "mem-predicates",
+    "float-lib",
+    "c-ffi",
+    "loop-contracts",
+    "quantifiers",
+    "stubbing"
+  ],
+  "cbmc_tag": "cbmc-6.11.0",
+  "cbmc_source": [
+    "820ff0f555b43fb78e0cd9332e498461bd14244b",
+    "f0ad812df55d12ae6da4896a28b6476043308f7f"
+  ],
+  "cbmc_patches": {
+    "timing": {
+      "file": "cbmc-6.11.0-dfcc-timing.patch",
+      "sha256": "f223d9b9d366d1ca53ea5e3ec31657e47553ec5915913d18e3d11deebde6c90f",
+      "tree": "497f87fff25a967e4ea35bdc9397430726140b08"
+    },
+    "candidate": {
+      "file": "cbmc-6.11.0-dfcc-inference.patch",
+      "sha256": "1308e6363ebba1bf0ecbd4549daa6164dd0bdfa99cf8ecd8bee6017b2c663b43",
+      "tree": "9fbbc9671e161431203935e7cc75c7053c9ae69e"
+    }
+  },
+  "build": {
+    "cmake_flags": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DWITH_JBMC=OFF",
+      "-DWITH_MEMORY_ANALYZER=OFF",
+      "-Denable_cbmc_tests=OFF",
+      "-Dsat_impl=cadical"
+    ],
+    "jobs": 3,
+    "target": "goto-instrument"
+  },
+  "diagnostic": {
+    "id": "annotated",
+    "stdlib": [
+      "4188c1dbf767ac4e7603218c017c14cdd01bb05f",
+      "a637b4b85d61e87f317496aad881753d8f75e65d"
+    ],
+    "cfg": [
+      "kani_smallsort_fallback_n9_n10",
+      "kani_smallsort_insert_loop_invariant"
+    ],
+    "source_run": {
+      "selector": "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "harness_symbol": "_RNvNtNtNtNtNtNtNtCs<crate-disambiguator>_4core5slice4sort6shared9smallsort6verify11fallback_n86n9_n1021n10_fallback_original",
+      "file": "library/core/src/slice/sort/shared/smallsort/verify/fallback_n8/n9_n10.rs"
+    },
+    "env": {
+      "RUSTFLAGS": "--cfg=kani_smallsort_fallback_n9_n10 --cfg=kani_smallsort_insert_loop_invariant",
+      "KANI_JOBS": "1",
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "KANI_FLAGS": null,
+      "KANI_ARGS": null
+    },
+    "codegen_argv": [
+      "<tool>/scripts/kani",
+      "verify-std",
+      "-Z",
+      "unstable-options",
+      "-Z",
+      "function-contracts",
+      "-Z",
+      "mem-predicates",
+      "-Z",
+      "float-lib",
+      "-Z",
+      "c-ffi",
+      "-Z",
+      "loop-contracts",
+      "-Z",
+      "quantifiers",
+      "-Z",
+      "stubbing",
+      "--no-assert-contracts",
+      "--harness",
+      "slice::sort::shared::smallsort::verify::fallback_n8::n9_n10::n10_fallback_original",
+      "--exact",
+      "--jobs=1",
+      "--output-format=regular",
+      "--verbose",
+      "--target-dir",
+      "<work>/kani-target",
+      "--only-codegen",
+      "--keep-temps",
+      "<std>/library",
+      "--cbmc-args",
+      "--object-bits",
+      "12"
+    ],
+    "expected_has_loop_contracts": true,
+    "driver_contract_pass": "LOOP_CONTRACTS",
+    "phase_order": [
+      "codegen",
+      "specialize",
+      "bind",
+      "dfcc_timing",
+      "dfcc_candidate",
+      "inspect_timing",
+      "inspect_candidate",
+      "compare",
+      "add_library",
+      "undefined_functions",
+      "rewrite_backedges",
+      "cbmc",
+      "project"
+    ],
+    "replace": [
+      "core::slice::sort::shared::smallsort::insert_tail"
+    ],
+    "check": null,
+    "unwind": 36,
+    "contract_sha256": "7f4d23024b2c4dd42b9bff651df43e8158d32ee91d81fb4a7ff9c8043203d0e1",
+    "expected_cbmc_verdict": "SUCCESS"
+  },
+  "historical": {
+    "annotated_input": {
+      "run_id": "48749135756",
+      "sha256": "31a30b664719de5fa7ea1556a37a95c322d29d4dffdeb7b0ef006c295c06331e",
+      "bytes": 5451431
+    }
+  },
+  "phase_argv": {
+    "specialize": [
+      "<goto-cc>",
+      "<linked>",
+      "--function",
+      "<harness>",
+      "-o",
+      "<before>"
+    ],
+    "dfcc_loop": [
+      "<goto-instrument>",
+      "--dfcc",
+      "<harness>",
+      "--no-malloc-may-fail",
+      "--apply-loop-contracts",
+      "--loop-contracts-no-unwind",
+      "--disable-loop-contracts-side-effect-check",
+      "<before>",
+      "<after>"
+    ],
+    "add_library": [
+      "<goto-instrument>",
+      "--add-library",
+      "--no-malloc-may-fail",
+      "<after>",
+      "<library>"
+    ],
+    "undefined_functions": [
+      "<goto-instrument>",
+      "--generate-function-body-options",
+      "assert-false-assume-false",
+      "--generate-function-body",
+      ".*",
+      "--drop-unused-functions",
+      "<library>",
+      "<defined>"
+    ],
+    "rewrite_backedges": [
+      "<goto-instrument>",
+      "--ensure-one-backedge-per-target",
+      "<defined>",
+      "<cbmc-input>"
+    ],
+    "cbmc": [
+      "<cbmc>",
+      "--no-malloc-may-fail",
+      "--no-undefined-shift-check",
+      "--no-signed-overflow-check",
+      "--nan-check",
+      "--no-self-loops-to-assumptions",
+      "--no-pointer-primitive-check",
+      "--unwind",
+      "36",
+      "--sat-solver",
+      "cadical",
+      "--slice-formula",
+      "--object-bits",
+      "12",
+      "<cbmc-input>",
+      "--verbosity",
+      "8",
+      "--json-ui"
+    ]
+  },
+  "cbmc_regressions": [
+    "loop_assigns-01",
+    "loop_assigns-04",
+    "loop_assigns-slice-upto-pass",
+    "loop_assigns-slice-upto-fail",
+    "loop_assigns_inference-01",
+    "loop_assigns_inference-02",
+    "loop_assigns_inference-03",
+    "loop_assigns_inference-04",
+    "loop_assigns_inference-05",
+    "loop_assigns-fail",
+    "invar_check_nested_loops",
+    "variant_missing_invariant_warning",
+    "loop_contracts_reject_inner_loops_without_contracts"
+  ],
+  "cbmc_isolated_cases": [
+    "explicit",
+    "mixed",
+    "inferred"
+  ],
+  "kani_regressions": [
+    "decreases_with_modifies",
+    "loop_modifies_empty",
+    "loop_modifies_empty_fail",
+    "loop_modifies_nested",
+    "decreases_nested_loops",
+    "loop_in_generic_function_closure",
+    "loop_in_generic_function_fn_item",
+    "loop_in_generic_function_fn_ptr",
+    "loop_in_generic_function_fn_ptr_fail"
+  ],
+  "limits": {
+    "job_seconds": 20700,
+    "init_seconds": 3600,
+    "build_seconds": 4200,
+    "prepare_seconds": 3600,
+    "measure_seconds": 3600,
+    "cbmc_regressions_seconds": 2100,
+    "kani_regressions_seconds": 2400,
+    "finalize_seconds": 360,
+    "upload_seconds": 240,
+    "dfcc_seconds": 1200,
+    "dfcc_kib": 12582912,
+    "reserve_kib": 2097152,
+    "build_kib": 10485760,
+    "group_kib": 4194304,
+    "sample_interval_seconds": 0.3,
+    "chain_cold_seconds": 480,
+    "chain_envelope_seconds": 585,
+    "inspect_seconds": 60,
+    "compare_seconds": 120,
+    "cbmc_regression_case_seconds": 35,
+    "kani_regression_case_seconds": 120,
+    "stdout_bytes": 16777216,
+    "cbmc_stdout_bytes": 1610612736,
+    "stderr_bytes": 4194304,
+    "capture_disk_reserve_bytes": 536870912,
+    "goto_bytes": 536870912,
+    "member_bytes": 4194304,
+    "receipt_bytes": 33554432
+  },
+  "boundaries": {
+    "init": 3600,
+    "build": 7800,
+    "cbmc_regressions": 9900,
+    "prepare": 13500,
+    "kani_regressions": 15900,
+    "measure": 19500,
+    "finalize": 19860
+  }
+}
