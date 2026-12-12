@@ -1,0 +1,45 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani 3300 B v2 Linux Regression
+on:
+  push:
+    branches:
+      - uninit-ci/kani3300-b-v2-regression-20261212
+
+env:
+  RUST_BACKTRACE: 1
+  FIX_SHA: d6aeee8163692d8c225dc0f9f25fa786c4835f6a
+
+jobs:
+  regression:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.FIX_SHA }}
+          persist-credentials: false
+
+      - name: Source identity
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$FIX_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'workflow_sha=%s\n' "$GITHUB_SHA"
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies scripts/kani-regression.sh
+
+      - name: Setup Kani Dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ${{ matrix.os }}
+
+      - name: Execute Kani regression
+        run: ./scripts/kani-regression.sh
