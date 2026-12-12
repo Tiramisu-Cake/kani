@@ -13,6 +13,7 @@ env:
   CARGO_TERM_COLOR: never
   NO_COLOR: '1'
   PR_HEAD: c4039fcea120ae2cbcf02fc3596669d780f10680
+  PREVIOUS_CI_HEAD: dee19ad0c46e37fdf28729a487ef5027e50ab99b
 
 jobs:
   uninit:
@@ -26,14 +27,14 @@ jobs:
       - name: Checkout Kani
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
 
       - name: Check source identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          # The CI branch merges the PR candidate as its second parent.
-          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          test "$(git rev-parse HEAD^)" = "$PREVIOUS_CI_HEAD"
+          test "$(git rev-parse HEAD^^2)" = "$PR_HEAD"
           git diff --exit-code "$PR_HEAD" HEAD -- . ':(exclude).github/workflows'
           git log -1 --format='commit=%H%ntree=%T%nparent=%P'
           test -z "$(git status --porcelain)"
@@ -57,31 +58,93 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Expected uninit tests
+      - name: Expected uninit compiletest
+        id: expected_compiletest
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           output="$RUNNER_TEMP/kani5286-expected"
           mkdir -p "$output"
-          cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
+          if cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
             --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
-            2>&1 | tee "$output/compiletest.txt"
+            2>&1 | tee "$output/compiletest.txt"; then
+            exit 0
+          else
+            statuses=("${PIPESTATUS[@]}")
+            echo "::error title=Expected uninit compiletest::compiletest exit ${statuses[0]}, tee exit ${statuses[1]}"
+            awk '
+              /^test .* \.\.\. FAILED$/ && failed++ < 10 {
+                gsub(/%/, "%25")
+                printf "::error title=Compiletest fixture failed::%s\n", substr($0, 1, 240)
+              }
+              /^error: test failed: expected output to contain the line\(s\):/ && !reported {
+                if (getline > 0) {
+                  gsub(/%/, "%25")
+                  printf "::notice title=First expected-output mismatch::%s\n", substr($0, 1, 240)
+                }
+                reported = 1
+              }
+            ' "$output/compiletest.txt"
+            exit 1
+          fi
+
+      - name: Expected uninit per-harness checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.expected_compiletest.outcome != 'skipped' }}
+        run: |
+          output="$RUNNER_TEMP/kani5286-expected"
+          status=0
           for fixture in stubbed-caller-shared-span inline-shared-span-conflict const-signature-mismatch \
               stubbed-ancestor contract-closures; do
-            grep -Fx "test [expected] expected/uninit/fn-ptr-single-target/$fixture.rs ... ok" \
-              "$output/compiletest.txt"
+            if ! grep -Fxq "test [expected] expected/uninit/fn-ptr-single-target/$fixture.rs ... ok" \
+                "$output/compiletest.txt"; then
+              echo "::error title=Missing compiletest pass marker::$fixture"
+              status=1
+            fi
           done
           conflict="$output/uninit/fn-ptr-single-target/inline-shared-span-conflict/inline-shared-span-conflict.out"
           barrier='Failed Checks: Kani does not support memory initialization checks across calls through function pointers.'
-          test "$(grep -Fc "$barrier" "$conflict")" -eq 2
+          if [[ -r "$conflict" ]]; then
+            count=$(grep -Fc "$barrier" "$conflict" || true)
+            if [[ "$count" != 2 ]]; then
+              echo "::error title=Shared-span barrier count::inline-shared-span-conflict expected 2, observed $count"
+              status=1
+            fi
+          else
+            echo "::error title=Missing fixture output::inline-shared-span-conflict"
+            status=1
+          fi
 
           contracts="$output/uninit/fn-ptr-single-target/contract-closures/contract-closures.out"
-          for harness in assert_contract check_contract replace_contract; do
-            awk -v heading="Checking harness $harness..." -v barrier="$barrier" '
-              /^Checking harness / { in_harness = ($0 == heading) }
-              in_harness && index($0, barrier) { found = 1 }
-              END { exit !found }
-            ' "$contracts" || { echo "Missing indirect-call check for $harness" >&2; exit 1; }
-          done
+          if [[ -r "$contracts" ]]; then
+            for harness in assert_contract check_contract replace_contract; do
+              if ! awk -v harness="$harness" -v heading="Checking harness $harness..." -v barrier="$barrier" '
+                index($0, heading) { heading_mentions++ }
+                /^Checking harness / {
+                  in_harness = ($0 == heading)
+                  if (in_harness) headers++
+                }
+                in_harness && index($0, barrier) { barriers++ }
+                in_harness && /^Failed Checks:/ {
+                  failures++
+                  if (failures == 1) first_failure = $0
+                }
+                END {
+                  printf "::%s title=Contract barrier %s::headers=%d, heading mentions=%d, barriers=%d, failure summaries=%d\n",
+                    barriers ? "notice" : "error", harness, headers, heading_mentions, barriers, failures
+                  if (!barriers && failures) {
+                    gsub(/%/, "%25", first_failure)
+                    printf "::notice title=First failure in %s::%s\n", harness, substr(first_failure, 1, 240)
+                  }
+                  exit !barriers
+                }
+              ' "$contracts"; then
+                status=1
+              fi
+            done
+          else
+            echo "::error title=Missing fixture output::contract-closures"
+            status=1
+          fi
+          exit "$status"
 
       - name: Check the shared indirect-call spans in optimized MIR
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
