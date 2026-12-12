@@ -1,0 +1,66 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani raw pointer stub review checks
+on:
+  push:
+    branches:
+      - uninit-ci/kani5267-review-r1-r2
+
+permissions:
+  contents: read
+
+env:
+  KANI_CANDIDATE: 3338832197816d32a2d7a451ee2d3d43bfbeb168
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout CI branch
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify and check out the PR commit
+        run: |
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$KANI_CANDIDATE" = "$(git rev-parse HEAD^)"
+          git diff --exit-code "$KANI_CANDIDATE" HEAD -- . ':(exclude).github/workflows'
+          git checkout --detach "$KANI_CANDIDATE"
+
+      - name: Set up Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Check formatting
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        run: |
+          cargo build-dev
+          echo "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run all function contract expected tests
+        run: |
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          cargo run --locked --quiet -p compiletest -- --suite expected --mode expected \
+            --no-fail-fast function-contract/ 2>&1 | tee "$RUNNER_TEMP/function-contract.log"
+          grep -E '^test result: ok[.] [1-9][0-9]* passed;' "$RUNNER_TEMP/function-contract.log"
+
+      - name: Build documentation
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          ./scripts/setup/ubuntu/install_doc_deps.sh
+          ./scripts/build-docs.sh
