@@ -12,7 +12,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   NO_COLOR: '1'
-  PR_HEAD: 22d60a019293412a97d59e01c05d44bcc5ec4ce6
+  PR_HEAD: c4039fcea120ae2cbcf02fc3596669d780f10680
 
 jobs:
   uninit:
@@ -32,7 +32,8 @@ jobs:
       - name: Check source identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$PR_HEAD"
+          # The CI branch merges the PR candidate as its second parent.
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
           git diff --exit-code "$PR_HEAD" HEAD -- . ':(exclude).github/workflows'
           git log -1 --format='commit=%H%ntree=%T%nparent=%P'
           test -z "$(git status --porcelain)"
@@ -64,13 +65,23 @@ jobs:
           cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
             --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
             2>&1 | tee "$output/compiletest.txt"
-          for fixture in stubbed-caller-shared-span inline-shared-span-conflict const-signature-mismatch; do
+          for fixture in stubbed-caller-shared-span inline-shared-span-conflict const-signature-mismatch \
+              stubbed-ancestor contract-closures; do
             grep -Fx "test [expected] expected/uninit/fn-ptr-single-target/$fixture.rs ... ok" \
               "$output/compiletest.txt"
           done
           conflict="$output/uninit/fn-ptr-single-target/inline-shared-span-conflict/inline-shared-span-conflict.out"
           barrier='Failed Checks: Kani does not support memory initialization checks across calls through function pointers.'
           test "$(grep -Fc "$barrier" "$conflict")" -eq 2
+
+          contracts="$output/uninit/fn-ptr-single-target/contract-closures/contract-closures.out"
+          for harness in assert_contract check_contract replace_contract; do
+            awk -v heading="Checking harness $harness..." -v barrier="$barrier" '
+              /^Checking harness / { in_harness = ($0 == heading) }
+              in_harness && index($0, barrier) { found = 1 }
+              END { exit !found }
+            ' "$contracts" || { echo "Missing indirect-call check for $harness" >&2; exit 1; }
+          done
 
       - name: Check the shared indirect-call spans in optimized MIR
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
