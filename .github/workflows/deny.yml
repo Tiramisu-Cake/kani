@@ -14,6 +14,7 @@ on:
     # Run on changes to branches but not tags.
     branches:
       - '**'
+      - '!uninit-ci/delayed-ub-false-positive-repro-20261212'
 
 jobs:
   audit:

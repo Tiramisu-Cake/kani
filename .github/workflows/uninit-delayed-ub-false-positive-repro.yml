@@ -1,0 +1,160 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Uninit delayed UB false positive repro
+on:
+  push:
+    branches:
+      - uninit-ci/delayed-ub-false-positive-repro-20261212
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+
+jobs:
+  repro:
+    if: github.ref == 'refs/heads/uninit-ci/delayed-ub-false-positive-repro-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -4 --format='commit=%H tree=%T parent=%P %s'
+          sha256sum rust-toolchain.toml Cargo.lock kani-dependencies \
+            .github/workflows/uninit-delayed-ub-false-positive-repro.yml \
+            tests/expected/uninit/delayed-ub-false-positive-repro/*
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Setup Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Built tools identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          rustc -vV
+          cargo --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          kani --version --verbose
+          cbmc --version
+          sha256sum target/kani/bin/kani-{driver,compiler} "$(command -v cbmc)"
+
+      # The examples of the two issue drafts, byte for byte after the license and flags header,
+      # with the flags of the commands in the drafts, and the example of an open related issue.
+      - name: Delayed UB false positive examples
+        id: repro
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          unexpected() {
+            echo "UNEXPECTED: $*" >&2
+            exit 2
+          }
+          suite=uninit/delayed-ub-false-positive-repro
+          output="$GITHUB_WORKSPACE/build/delayed-ub-false-positive-repro"
+          sections="$output/sections"
+          build="$RUNNER_TEMP/delayed-ub-false-positive-repro-build"
+          mkdir -p "$sections" "$build"
+          status=0
+          cargo run -p compiletest --quiet -- --suite expected --mode expected "$suite/" \
+            --color never --force-rerun --no-fail-fast --build-base "$build" --timeout 2400 \
+            > "$output/compiletest.txt" 2>&1 || status=$?
+          cat "$output/compiletest.txt"
+          printf 'delayed-ub-false-positive-repro compiletest exit=%s\n' "$status"
+
+          # fixture:harness:outcome recorded in `.expected`:correct outcome:basis of the record.
+          # `predicted`: not run on this Kani yet. The closure-arg and param-entry shapes were seen
+          # failing in earlier fork runs on a Kani branch based on an older main, in other files.
+          cases=(
+            closure-arg:param_passed_pointer:FAILED:SUCCESSFUL:predicted
+            closure-arg:param_captured_pointer:SUCCESSFUL:SUCCESSFUL:predicted
+            closure-arg:local_passed_pointer:SUCCESSFUL:SUCCESSFUL:predicted
+            closure-arg:padded_passed_pointer:FAILED:FAILED:predicted
+            param-entry:param_read:FAILED:SUCCESSFUL:predicted
+            param-entry:local_read:SUCCESSFUL:SUCCESSFUL:predicted
+            param-entry:target_read:SUCCESSFUL:SUCCESSFUL:predicted
+            param-entry:target_padding_read:FAILED:FAILED:predicted
+            related-5263:fill_captured_ref:FAILED:SUCCESSFUL:predicted
+            related-5263:fill_no_capture:SUCCESSFUL:SUCCESSFUL:predicted
+            related-5263:fill_local_captured_ref:SUCCESSFUL:SUCCESSFUL:predicted
+          )
+          test_out() {
+            printf '%s/%s/%s/%s.%s\n' "$build" "$suite" "$1" "$1" "$2"
+          }
+          for fixture in closure-arg param-entry related-5263; do
+            grep -qF "test [expected] expected/$suite/$fixture.rs ... " \
+              "$output/compiletest.txt" || unexpected "$fixture did not run"
+            test -s "$(test_out "$fixture" out)" || unexpected "missing output of $fixture"
+            cp "$(test_out "$fixture" out)" "$output/$fixture.out"
+            if [[ -f "$(test_out "$fixture" err)" ]]; then
+              cp "$(test_out "$fixture" err)" "$output/$fixture.err"
+            fi
+          done
+
+          # Write the full output of each harness, from its `Checking harness` line to the next
+          # one, to its own section file. Files rather than pipes: `grep -q` would stop reading
+          # early and fail the pipeline with the writer's SIGPIPE under `pipefail`.
+          # `failed_checks`: each `Failed Checks:` line with the line and function after it.
+          # `uninit_reads`: every initialization check of a read, with status and location.
+          printf 'fixture\tharness\tresult\trecorded\tmatch\tcorrect\tbasis\tfailed_checks\tuninit_reads\n' \
+            > "$output/status.tsv"
+          for entry in "${cases[@]}"; do
+            IFS=: read -r fixture harness recorded correct basis <<< "$entry"
+            section="$sections/$fixture.$harness.txt"
+            awk -v start="Checking harness $harness..." '/^Checking harness /{p=($0==start)} p' \
+              "$output/$fixture.out" > "$section"
+            printf '::group::%s %s\n' "$fixture" "$harness"
+            cat "$section"
+            printf '::endgroup::\n'
+            sed -nE 's/^VERIFICATION:- (SUCCESSFUL|FAILED)$/\1/p' "$section" > "$output/result.txt"
+            result=$(tr '\n' ' ' < "$output/result.txt")
+            result=${result% }
+            awk '/^Failed Checks: /{d=substr($0, 16); getline f; sub(/^ *File: "[^"]*", /, "", f);
+              print d " @ " f}' "$section" > "$output/failed.txt"
+            failed=$(paste -sd ';' "$output/failed.txt")
+            awk '/^Check [0-9]+: /{name=$0; sub(/^Check [0-9]+: /, "", name); s=""; d=""}
+              /^\t - Status: /{s=substr($0, 13)}
+              /^\t - Description: /{d=$0}
+              /^\t - Location: / && d ~ /Reading from an uninitialized pointer/ {
+                sub(/^\t - Description: "Undefined Behavior: Reading from an uninitialized pointer of type /, "", d)
+                sub(/"$/, "", d); l=$0; sub(/^\t - Location: /, "", l)
+                print name " " s " " d " @ " l}' "$section" > "$output/reads.txt"
+            reads=$(paste -sd ';' "$output/reads.txt")
+            if [[ "$result" == "$recorded" ]]; then match=yes; else match=no; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "${result:-NONE}" \
+              "$recorded" "$match" "$correct" "$basis" "$failed" "$reads" >> "$output/status.tsv"
+          done
+          cat "$output/status.tsv"
+
+          missing=$(awk -F'\t' 'NR > 1 && $3 != "SUCCESSFUL" && $3 != "FAILED" {print $1 "." $2}' \
+            "$output/status.tsv")
+          [[ -z "$missing" ]] || unexpected "harnesses without a single verification result: $missing"
+          exit "$status"
+
+      - name: Upload sections
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: delayed-ub-false-positive-repro
+          path: build/delayed-ub-false-positive-repro/
+          if-no-files-found: error
