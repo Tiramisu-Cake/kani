@@ -1,0 +1,124 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani CBMC output review checks
+on:
+  push:
+    branches:
+      - uninit-ci/kani5268-review-r1-runner
+
+permissions:
+  contents: read
+
+env:
+  KANI_CANDIDATE: 1c20c2e43595de153688f35164843d065da7c221
+  KANI_BASELINE: a45968896249b9b7b2547fa73a1550a4822883a5
+  CARGO_TERM_COLOR: never
+  KANI_FAIL_ON_UNEXPECTED_DESCRIPTION: 'true'
+  NO_COLOR: '1'
+  LC_ALL: C
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout workflow carrier
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify and check out the PR commit
+        id: source
+        run: |
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$KANI_CANDIDATE" = "$(git rev-parse HEAD^)"
+          git diff --exit-code "$KANI_CANDIDATE" HEAD -- . ':(exclude).github'
+          cp .github/scripts/kani5268-memory.sh "$RUNNER_TEMP/kani5268-memory.sh"
+          git checkout --detach "$KANI_CANDIDATE"
+          mkdir -p "$RUNNER_TEMP/kani5268-report"
+          {
+            printf 'workflow_sha=%s\nbaseline_sha=%s\n' "$GITHUB_SHA" "$KANI_BASELINE"
+            git log -1 --format='candidate_sha=%H%ncandidate_tree=%T%nparent=%P'
+            sha256sum rust-toolchain.toml Cargo.lock kani-dependencies
+          } > "$RUNNER_TEMP/kani5268-report/source.txt"
+
+      - name: Set up Kani dependencies
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Check formatting
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        run: |
+          cargo build-dev
+          echo "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Check tooling and run Clippy
+        run: |
+          rustc -vV
+          cargo --version
+          cbmc --version
+          test "$(command -v kani)" = "$GITHUB_WORKSPACE/scripts/kani"
+          if [[ ! -x /usr/bin/time ]]; then sudo apt-get install -y time; fi
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run driver unit tests
+        run: cargo test --locked -p kani-driver -- --test-threads=1
+
+      - name: Run targeted integration suites
+        run: |
+          run_suite() {
+            local suite=$1 mode=$2 output
+            shift 2
+            output=$(mktemp "$RUNNER_TEMP/kani5268-$suite.XXXXXX")
+            cargo run --locked --quiet -p compiletest -- --suite "$suite" --mode "$mode" \
+              --timeout 2400 --no-fail-fast "$@" 2>&1 | tee "$output"
+            grep -E '^test result: ok[.] [1-9][0-9]* passed;' "$output"
+          }
+          run_suite ui expected regular-output-format- terse-output-format-
+          run_suite expected expected cover/
+          run_suite kani kani Cover/
+          run_suite json-handler exec --exact '[exec] json-handler/basic-export'
+          run_suite script-based-pre exec --exact '[exec] script-based-pre/concrete_playback_e2e'
+          run_suite script-based-pre exec --exact '[exec] script-based-pre/cbmc_truncated_results'
+          run_suite script-based-pre exec --exact '[exec] script-based-pre/cbmc_output_framing'
+
+      - name: Build the baseline driver and replay a large report
+        run: |
+          test "$KANI_CANDIDATE" = "$(git rev-parse HEAD)"
+          git diff --exit-code -- Cargo.lock
+          git fetch --no-tags --depth=1 https://github.com/model-checking/kani.git "$KANI_BASELINE"
+          test "$KANI_BASELINE" = "$(git rev-parse FETCH_HEAD)"
+          # The two invocations share the compiler and sysroot from the candidate build.
+          git diff --exit-code "$KANI_BASELINE" "$KANI_CANDIDATE" -- . \
+            ':(exclude)kani-driver' ':(exclude)tests/script-based-pre/cbmc_output_framing'
+          cp target/kani/bin/kani-driver target/kani/bin/kani-driver-candidate
+          git checkout --detach "$KANI_BASELINE"
+          cargo build --locked -p kani-driver --bin kani-driver
+          cp target/debug/kani-driver target/kani/bin/kani-driver-baseline
+          git checkout --detach "$KANI_CANDIDATE"
+          cat > "$RUNNER_TEMP/memory_replay.rs" <<'RS'
+          #[kani::proof]
+          fn harness() {}
+          RS
+          KANI5268_OUT="$RUNNER_TEMP/kani5268-report/memory" \
+            KANI5268_BASELINE_SHA="$KANI_BASELINE" KANI5268_CANDIDATE_SHA="$KANI_CANDIDATE" \
+            bash "$RUNNER_TEMP/kani5268-memory.sh" \
+              target/kani/bin/kani-driver-baseline target/kani/bin/kani-driver-candidate \
+              -- "$RUNNER_TEMP/memory_replay.rs" --harness harness \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload source and replay evidence
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kani5268-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kani5268-report/
+          if-no-files-found: error
+          retention-days: 7
