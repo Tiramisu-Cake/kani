@@ -109,9 +109,19 @@ jobs:
           value() {
             awk -F'\t' -v k="$2" '$1 == k {print $2}' "$1/summary.tsv" | paste -sd ' '
           }
-          header=(fixture harness form role reported predicted kani match direct symtab_same failed)
+          # toggle_value CASE_OUT TOGGLE COLUMN: a column of the line of TOGGLE in toggles.tsv.
+          # Column 4 is the raw CBMC verdict, column 5 the verdict without the reachability
+          # checks and covers (see snapshot.sh).
+          toggle_value() {
+            awk -F'\t' -v t="$2" -v c="$3" '$2 == t {print $c}' "$1/toggles.tsv"
+          }
+          # kani, direct: the verdict without reachability checks and covers, of Kani's run and of
+          # its CBMC command repeated directly; kani_raw, direct_raw: CBMC's own verdict.
+          header=(fixture harness form role reported predicted kani match kani_raw direct
+            direct_raw symtab_same failed unreached covers)
           (IFS=$'\t'; printf '%s\n' "${header[*]}") > "$output/status.tsv"
           : > "$output/toggles.tsv"
+          problems=()
           for entry in "${cases[@]}"; do
             IFS=: read -r fixture harness form role reported predicted <<< "$entry"
             case_out="$output/rust/$harness"
@@ -121,13 +131,23 @@ jobs:
             cat "$case_out/summary.tsv" "$case_out/toggles.tsv"
             printf '::endgroup::\n'
             kani=$(value "$case_out" verdict:kani)
-            direct=$(awk -F'\t' '$2 == "kani" {print $4}' "$case_out/toggles.tsv")
+            direct=$(toggle_value "$case_out" kani 5)
             if [[ "$kani" == "$predicted" ]]; then match=yes; else match=no; fi
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$harness" "$form" \
-              "$role" "$reported" "$predicted" "${kani:-NONE}" "$match" "${direct:-NONE}" \
-              "$(value "$case_out" symtab-same)" "$(value "$case_out" failed:kani)" \
-              >> "$output/status.tsv"
+            row=("$fixture" "$harness" "$form" "$role" "$reported" "$predicted" "${kani:-NONE}"
+              "$match" "$(value "$case_out" raw:kani)" "${direct:-NONE}"
+              "$(toggle_value "$case_out" kani 4)" "$(value "$case_out" symtab-same)"
+              "$(value "$case_out" failed:kani)" "$(value "$case_out" unreached:kani)"
+              "$(value "$case_out" covers:kani)")
+            (IFS=$'\t'; printf '%s\n' "${row[*]}") >> "$output/status.tsv"
             cat "$case_out/toggles.tsv" >> "$output/toggles.tsv"
+            if [[ "$kani" != SUCCESSFUL && "$kani" != FAILED ]]; then
+              problems+=("$harness: Kani verdict '${kani:-NONE}'")
+            fi
+            if [[ "$(value "$case_out" cbmc-args-count)" =~ ^(0|)$ ]]; then
+              problems+=("$harness: no CBMC options of Kani")
+            elif [[ "$direct" != SUCCESSFUL && "$direct" != FAILED ]]; then
+              problems+=("$harness: direct verdict '${direct:-NONE}'")
+            fi
           done
 
           # The C programs, with CBMC's defaults and with the CBMC options Kani gave the failing
@@ -142,6 +162,15 @@ jobs:
             cat "$case_out/summary.tsv" "$case_out/toggles.tsv"
             printf '::endgroup::\n'
             cat "$case_out/toggles.tsv" >> "$output/toggles.tsv"
+            if [[ "$(value "$case_out" cbmc-args-count)" =~ ^(0|)$ ]]; then
+              problems+=("C $fixture: no CBMC options of Kani")
+            fi
+            for name in defaults kani; do
+              verdict=$(toggle_value "$case_out" "$name" 5)
+              if [[ "$verdict" != SUCCESSFUL && "$verdict" != FAILED ]]; then
+                problems+=("C $fixture: $name verdict '${verdict:-NONE}'")
+              fi
+            done
           done
 
           # The same fixtures through `cargo kani`, as the reports ran them: one run over all
@@ -156,6 +185,10 @@ jobs:
           awk '/^Checking harness /{h=$3; sub(/\.\.\.$/, "", h)}
             /^VERIFICATION:- /{print h "\t" $2}' "$control/cargo-kani.log" > "$control/verdicts.tsv"
           cat "$control/verdicts.tsv"
+          count=$(wc -l < "$control/verdicts.tsv")
+          if ((count != ${#cases[@]})); then
+            problems+=("cargo kani gave $count verdicts")
+          fi
 
           printf '::group::status.tsv\n'
           cat "$output/status.tsv"
@@ -164,11 +197,22 @@ jobs:
           cat "$output/toggles.tsv"
           printf '::endgroup::\n'
 
-          missing=$(awk -F'\t' 'NR > 1 && $7 != "SUCCESSFUL" && $7 != "FAILED" {print $2}' \
-            "$output/status.tsv")
-          [[ -z "$missing" ]] || unexpected "harnesses without a single Kani verdict: $missing"
-          [[ "$(wc -l < "$control/verdicts.tsv")" -eq "${#cases[@]}" ]] \
-            || unexpected "cargo kani gave $(wc -l < "$control/verdicts.tsv") verdicts"
+          # The size of the artifact before compression: in all, and per kind of file over all
+          # cases (toggles and MIR files counted together).
+          printf '::group::artifact size\n'
+          du -sh "$output"
+          find "$output" -type f -printf '%s\t%p\n' | awk -F'\t' '{
+              n = $2
+              sub(/.*\/(rust|c)\/[^\/]*\//, "", n)
+              sub(/^toggles\/.*/, "toggles/*", n)
+              sub(/^mir\/.*/, "mir/*", n)
+              size[n] += $1
+            } END {for (n in size) printf "%d\t%s\n", size[n], n}' | sort -rn
+          printf '::endgroup::\n'
+
+          if ((${#problems[@]} > 0)); then
+            unexpected "$(printf '%s; ' "${problems[@]}")"
+          fi
 
       - name: Upload snapshots
         if: always()

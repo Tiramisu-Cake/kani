@@ -15,18 +15,33 @@
 #   stageN.functions.txt       `goto-instrument --show-goto-functions` of stage 0 and 1
 #   stageN.c                   `goto-instrument --dump-c` of stage 0 and 1
 #   stageN.validate.txt        `goto-instrument --validate-goto-model` of stage 0 and 1
+#   symtab.{symbols,functions}.diff
+#                              when the symbol tables of the two compilations differ in bytes:
+#                              the diff of their `--show-symbol-table` and `--show-goto-functions`
+#                              with each target directory replaced by TARGET
 #   stage2-cbmc.functions.txt  the program after CBMC's own processing, with Kani's CBMC options
-#   stage3-ssa.txt             the symex equation (`--program-only`), with Kani's CBMC options
-#   stage3-byte-ops.txt        the byte operations of the equation (`--show-byte-ops`)
+#   stage3-ssa.txt             the symex equation (`--program-only`), with Kani's CBMC options.
+#                              CBMC prints it after `postprocess_equation`, so with
+#                              `--slice-formula` the sliced steps show as `(sliced)`
+#   stage3-ssa-noslice.txt     the same without `--slice-formula` (CBMC's simple slicer only)
+#   stage3-byte-ops*.txt       the byte operations of the equation (`--show-byte-ops`), both ways
 #   kani.log                   `--verbose --output-format old --cbmc-args --trace`: the commands
 #                              Kani ran and the full CBMC trace of each failed property
 #   cbmc-args.txt              Kani's CBMC options without the input file, `--trace` and
-#                              `--verbosity`, one per line
+#                              `--verbosity`, one per line; empty if none were found
 #   toggles/NAME.txt           a direct CBMC run of stage 1 with one change to Kani's options
-#   toggles.tsv                harness, toggle, exit status, verdict, failed properties
-#   summary.tsv                key and value of each step: exit status, file count, sha256
+#   toggles.tsv                one line per toggle, see `toggle`
+#   summary.tsv                key and value of each step: exit status, file count, sha256,
+#                              verdicts
 # c mode compiles the C file with goto-cc and runs CBMC with CBMC's defaults and with the options
 # in CBMC_ARGS_FILE, and writes the same kind of files.
+#
+# Verdicts. The old output format gives the raw results of CBMC, and Kani's reachability checks
+# are `assert(false)` properties of class `reachability_check` that fail whenever their property
+# is reachable, so the raw CBMC verdict of every Kani harness is FAILED. `raw` is that verdict.
+# `verdict` is the one Kani reports: FAILED if a property of a class other than
+# `reachability_check` and `cover` fails, UNKNOWN if none fails but such a property is UNKNOWN,
+# ERROR or NOT CHECKED, SUCCESSFUL otherwise, and NONE if CBMC printed no verdict.
 #
 # Work files go to $KANI5104_WORK (default OUT/work). No step stops the script: each records its
 # exit status in summary.tsv, and the caller decides what is unexpected.
@@ -38,16 +53,46 @@ record() {
     printf '%s\t%s\n' "$1" "$2" >> "$summary"
 }
 
-# The verdict lines of a CBMC log, joined, or NONE.
-verdict() {
-    local found
-    found=$(sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$1" | paste -sd ' ')
-    printf '%s\n' "${found:-NONE}"
+# results LOG: one line per property result of a CBMC log in the text output format, with the
+# class, the status and `[id] description`. A property id is `function.class.counter` or
+# `class.counter`; function names can contain dots, classes cannot.
+results() {
+    local statuses='SUCCESS|FAILURE|UNKNOWN|UNREACHABLE|ERROR|NOT CHECKED'
+    sed -nE "s/^(\[[^]]*\]) (.*): ($statuses)\$/\1\t\3\t\2/p" "$1" | awk -F'\t' '{
+            id = substr($1, 2, length($1) - 2)
+            n = split(id, part, ".")
+            class = (n >= 2) ? part[n - 1] : id
+            print class "\t" $2 "\t" $1 " " $3
+        }'
 }
 
-# The failed properties of a CBMC log in the old output format, joined with `;`.
-failures() {
-    grep -E ': FAILURE$' "$1" | sed -E 's/: FAILURE$//' | paste -sd ';'
+# assess LOG: set `raw`, `verdict`, `failed`, `unreached` and `covers` from a CBMC log, as the
+# header describes. `failed`: the failed properties that count. `unreached`: the reachability
+# checks that did not fail, i.e. properties CBMC found unreachable. `covers`: each cover with
+# SATISFIED (its property failed) or UNSATISFIED.
+assess() {
+    local log=$1 lines undecided
+    raw=$(sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$log" | paste -sd ' ')
+    raw=${raw:-NONE}
+    lines=$(results "$log")
+    failed=$(awk -F'\t' '$1 != "reachability_check" && $1 != "cover" && $2 == "FAILURE" {
+        print $3}' <<< "$lines" | paste -sd ';')
+    undecided=$(awk -F'\t' '$1 != "reachability_check" && $1 != "cover" &&
+        ($2 == "UNKNOWN" || $2 == "ERROR" || $2 == "NOT CHECKED") {print $3}' <<< "$lines")
+    unreached=$(awk -F'\t' '$1 == "reachability_check" && $2 != "FAILURE" {print $3}' \
+        <<< "$lines" | paste -sd ';')
+    covers=$(awk -F'\t' '$1 == "cover" {
+        print $3 "=" ($2 == "FAILURE" ? "SATISFIED" : "UNSATISFIED")}' <<< "$lines" |
+        paste -sd ';')
+    if [[ "$raw" == NONE ]]; then
+        verdict=NONE
+    elif [[ -n "$failed" ]]; then
+        verdict=FAILED
+    elif [[ -n "$undecided" ]]; then
+        verdict=UNKNOWN
+    else
+        verdict=SUCCESSFUL
+    fi
 }
 
 # only LABEL DIR FIND-ARGS...: print the single file under DIR that matches, and record the count.
@@ -77,6 +122,51 @@ dump() {
     record "exit:$stage.validate" $?
 }
 
+# compare_symtabs SYMTAB0 TARGET0 SYMTAB1 TARGET1: compare the symbol tables of the two
+# compilations. `bytes` if the files are equal. Otherwise each is linked alone with goto-cc, its
+# target directory is replaced by TARGET in `--show-symbol-table` and `--show-goto-functions`, and
+# the two are diffed: `views` if both diffs are empty, `differs` if not.
+compare_symtabs() {
+    if [[ -z "$1" || -z "$3" ]]; then
+        record symtab-same missing
+        return
+    fi
+    if cmp -s "$1" "$3"; then
+        record symtab-same bytes
+        return
+    fi
+    local side symtab target view status same=yes
+    for side in 0 1; do
+        if ((side == 0)); then
+            symtab=$1 target=$2
+        else
+            symtab=$3 target=$4
+        fi
+        goto-cc "$symtab" -o "$work/symtab$side.goto" > "$out/symtab$side.goto-cc.log" 2>&1
+        record "exit:symtab$side.goto-cc" $?
+        for view in symbols functions; do
+            if [[ "$view" == symbols ]]; then
+                goto-instrument --show-symbol-table "$work/symtab$side.goto" 2>&1
+            else
+                goto-instrument --show-goto-functions "$work/symtab$side.goto" 2>&1
+            fi | sed "s#$target#TARGET#g" > "$work/symtab$side.$view.txt"
+        done
+    done
+    for view in symbols functions; do
+        diff -u "$work/symtab0.$view.txt" "$work/symtab1.$view.txt" > "$out/symtab.$view.diff"
+        status=$?
+        record "symtab-diff-lines:$view" "$(wc -l < "$out/symtab.$view.diff")"
+        if ((status != 0)); then
+            same=no
+        fi
+    done
+    if [[ "$same" == yes ]]; then
+        record symtab-same views
+    else
+        record symtab-same differs
+    fi
+}
+
 # minus OPTION COUNT: set `args` to `base` without OPTION and the COUNT words after it.
 minus() {
     local option=$1 count=$2 skip=0 word
@@ -94,28 +184,35 @@ minus() {
     done
 }
 
-# toggle NAME EXTRA...: run CBMC on `input` with `args` and EXTRA, with a trace.
+# toggle NAME EXTRA...: run CBMC on `input` with `args`, EXTRA, `trace` and Kani's verbosity, and
+# add a line to toggles.tsv: case, toggle, exit status, raw, verdict, failed, unreached, and the
+# solver line of the log (`Solving with …`, else `Passing problem to …`).
 toggle() {
     local name=$1
     shift
-    local log="$out/toggles/$name.txt" status
+    local log="$out/toggles/$name.txt" status solver
+    local command=(cbmc "${args[@]}" "$@" "$trace" --verbosity 9 "$input")
     {
-        printf 'cbmc'
-        printf ' %q' "${args[@]}" "$@" --trace "$input"
+        printf '%q ' "${command[@]}"
         printf '\n'
     } > "$log"
-    timeout 900 cbmc "${args[@]}" "$@" --trace "$input" >> "$log" 2>&1
+    timeout 900 "${command[@]}" >> "$log" 2>&1
     status=$?
-    printf '%s\t%s\t%s\t%s\t%s\n' "$case_name" "$name" "$status" "$(verdict "$log")" \
-        "$(failures "$log")" >> "$out/toggles.tsv"
+    assess "$log"
+    solver=$(grep -m1 '^Solving with ' "$log" || grep -m1 '^Passing problem to ' "$log")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$case_name" "$name" "$status" "$raw" "$verdict" \
+        "$failed" "$unreached" "$solver" >> "$out/toggles.tsv"
 }
 
 # The toggles: each changes one thing in Kani's CBMC options. They are chosen to separate the
 # dereference of a pointer with several targets, field sensitivity, the simplifier and constant
-# propagation in symex, and the array encoding and solver after symex.
+# propagation in symex, and the array encoding and solver after symex. `kani` repeats Kani's
+# command with the full trace; the others keep a compact trace.
 toggles() {
     args=("${base[@]}")
+    trace=--trace
     toggle kani
+    trace=--compact-trace
     minus --slice-formula 0
     toggle no-slice-formula
     args=("${base[@]}")
@@ -129,11 +226,29 @@ toggles() {
     toggle arrays-uf-never --arrays-uf-never
     toggle refine-arrays --refine-arrays
     toggle validate --validate-goto-model --validate-ssa-equation
+    # Without `--sat-solver`: the SAT solver CBMC was built with as its default. The solver
+    # column of toggles.tsv names it.
     minus --sat-solver 1
-    toggle minisat
+    toggle default-sat-solver
     toggle z3 --z3
     minus --object-bits 1
     toggle object-bits-32 --object-bits 32
+}
+
+# cbmc_views: CBMC's processed program and the symex equation of `input` with Kani's options, and
+# the equation again without `--slice-formula`.
+cbmc_views() {
+    cbmc "${base[@]}" --show-goto-functions "$input" > "$out/stage2-cbmc.functions.txt" 2>&1
+    record exit:stage2.functions $?
+    cbmc "${base[@]}" --program-only "$input" > "$out/stage3-ssa.txt" 2>&1
+    record exit:stage3.ssa $?
+    cbmc "${base[@]}" --show-byte-ops "$input" > "$out/stage3-byte-ops.txt" 2>&1
+    record exit:stage3.byte-ops $?
+    minus --slice-formula 0
+    cbmc "${args[@]}" --program-only "$input" > "$out/stage3-ssa-noslice.txt" 2>&1
+    record exit:stage3.ssa-noslice $?
+    cbmc "${args[@]}" --show-byte-ops "$input" > "$out/stage3-byte-ops-noslice.txt" 2>&1
+    record exit:stage3.byte-ops-noslice $?
 }
 
 rust_mode() {
@@ -145,7 +260,7 @@ rust_mode() {
     rm -rf "$codegen" "$verify"
 
     # The edition of the crates in the reports, and a MIR dump. Both runs use the same flags, so
-    # they compile the same model; summary.tsv compares the two symbol tables.
+    # they compile the same model; `symtab-same` in summary.tsv checks that.
     export RUSTFLAGS="--edition=2021 --emit mir"
 
     timeout 1200 kani "$fixture" --harness "$harness" --exact --target-dir "$codegen" \
@@ -168,16 +283,16 @@ rust_mode() {
         --keep-temps --verbose -Z unstable-options --output-format old --cbmc-args --trace \
         > "$out/kani.log" 2>&1
     record exit:kani $?
-    record verdict:kani "$(verdict "$out/kani.log")"
-    record failed:kani "$(failures "$out/kani.log")"
+    assess "$out/kani.log"
+    record raw:kani "$raw"
+    record verdict:kani "$verdict"
+    record failed:kani "$failed"
+    record unreached:kani "$unreached"
+    record covers:kani "$covers"
 
     local symtab1 goto1
     symtab1=$(only symtab1 "$verify" -name '*.symtab.out')
-    if [[ -n "$symtab0" && -n "$symtab1" ]] && cmp -s "$symtab0" "$symtab1"; then
-        record symtab-same yes
-    else
-        record symtab-same no
-    fi
+    compare_symtabs "$symtab0" "$(realpath "$codegen")" "$symtab1" "$(realpath "$verify")"
     goto1=$(only goto1 "$verify" -name '*.out' ! -name '*.symtab.out')
     if [[ -z "$goto1" ]]; then
         return
@@ -206,19 +321,15 @@ rust_mode() {
             *) base+=("$word") ;;
         esac
     done
-    printf '%s\n' "${base[@]}" > "$out/cbmc-args.txt"
-    record cbmc-args "${base[*]}"
+    record cbmc-args-count "${#base[@]}"
     if [[ ${#base[@]} -eq 0 ]]; then
+        : > "$out/cbmc-args.txt"
         return
     fi
+    printf '%s\n' "${base[@]}" > "$out/cbmc-args.txt"
+    record cbmc-args "${base[*]}"
 
-    cbmc "${base[@]}" --show-goto-functions "$input" > "$out/stage2-cbmc.functions.txt" 2>&1
-    record exit:stage2.functions $?
-    cbmc "${base[@]}" --program-only "$input" > "$out/stage3-ssa.txt" 2>&1
-    record exit:stage3.ssa $?
-    cbmc "${base[@]}" --show-byte-ops "$input" > "$out/stage3-byte-ops.txt" 2>&1
-    record exit:stage3.byte-ops $?
-
+    cbmc_views
     toggles
 }
 
@@ -226,7 +337,11 @@ c_mode() {
     local fixture
     fixture=$(realpath "$1")
     case_name=$(basename "$fixture")
-    mapfile -t base < "$2"
+    base=()
+    if [[ -f "$2" ]]; then
+        mapfile -t base < <(grep -v '^$' "$2")
+    fi
+    record cbmc-args-count "${#base[@]}"
     record cbmc-args "${base[*]}"
 
     goto-cc "$fixture" -o "$out/stage0-goto-cc.goto" > "$out/goto-cc.log" 2>&1
@@ -236,16 +351,12 @@ c_mode() {
 
     # CBMC's defaults, as in the report of the C program.
     args=()
+    trace=--trace
     toggle defaults
     if [[ ${#base[@]} -eq 0 ]]; then
         return
     fi
-    cbmc "${base[@]}" --show-goto-functions "$input" > "$out/stage2-cbmc.functions.txt" 2>&1
-    record exit:stage2.functions $?
-    cbmc "${base[@]}" --program-only "$input" > "$out/stage3-ssa.txt" 2>&1
-    record exit:stage3.ssa $?
-    cbmc "${base[@]}" --show-byte-ops "$input" > "$out/stage3-byte-ops.txt" 2>&1
-    record exit:stage3.byte-ops $?
+    cbmc_views
     toggles
 }
 
@@ -270,6 +381,12 @@ base=()
 args=()
 input=
 case_name=
+trace=--trace
+raw=
+verdict=
+failed=
+unreached=
+covers=
 
 case "$mode" in
     rust) rust_mode "$1" "$2" ;;
