@@ -1,0 +1,150 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani 5286 Uninit Quick
+on:
+  push:
+    branches:
+      - uninit-ci/kani5286-copilot-r1
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  PR_HEAD: 22d60a019293412a97d59e01c05d44bcc5ec4ce6
+
+jobs:
+  uninit:
+    if: github.repository == 'Tiramisu-Cake/kani' && github.ref == 'refs/heads/uninit-ci/kani5286-copilot-r1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PR_HEAD"
+          git diff --exit-code "$PR_HEAD" HEAD -- . ':(exclude).github/workflows'
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          test -z "$(git status --porcelain)"
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Set up Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Expected uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani5286-expected"
+          mkdir -p "$output"
+          cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            2>&1 | tee "$output/compiletest.txt"
+          for fixture in stubbed-caller-shared-span inline-shared-span-conflict const-signature-mismatch; do
+            grep -Fx "test [expected] expected/uninit/fn-ptr-single-target/$fixture.rs ... ok" \
+              "$output/compiletest.txt"
+          done
+          conflict="$output/uninit/fn-ptr-single-target/inline-shared-span-conflict/inline-shared-span-conflict.out"
+          barrier='Failed Checks: Kani does not support memory initialization checks across calls through function pointers.'
+          test "$(grep -Fc "$barrier" "$conflict")" -eq 2
+
+      - name: Check the shared indirect-call spans in optimized MIR
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          fixtures="$GITHUB_WORKSPACE/tests/expected/uninit/fn-ptr-single-target"
+          for fixture in inline-shared-span-conflict stubbed-caller-shared-span; do
+            source="$fixtures/$fixture.rs"
+            dump="$RUNNER_TEMP/$fixture"
+            mkdir -p "$dump"
+            compile_flags=$(sed -n 's|^// compile-flags: ||p' "$source")
+            read -r -a kani_flags <<< "$(sed -n 's|^// kani-flags: ||p' "$source")"
+            (
+              cd "$dump"
+              cp "$source" .
+              RUSTFLAGS="$compile_flags -Zdump-mir=runtime-optimized -Zmir-include-spans=yes -Zdump-mir-dir=$dump" \
+                kani "$fixture.rs" "${kani_flags[@]}" --only-codegen
+            )
+          done
+
+          python3 - "$fixtures" "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          fixtures, temp = map(Path, sys.argv[1:])
+          calls = re.compile(
+              r"^[ \t]*_\d+ = (?P<callee>.+?)\(.*\) -> \[return: bb\d+.*?;[ \t]*"
+              r"// .*?\bscope \d+ at (?P<span>.+?)[ \t]*$", re.M,
+          )
+          for fixture, wrapper_call, signature, bodies in (
+              ("inline-shared-span-conflict", "target(value)", "fn(u8) -> u8",
+               {"conflicting_targets": 2}),
+              ("stubbed-caller-shared-span", "WRITE(ptr)", "fn(*mut u128)",
+               {"caller": 1, "replacement_caller": 1}),
+          ):
+              source = fixtures / f"{fixture}.rs"
+              line, = (i for i, text in enumerate(source.read_text().splitlines(), 1)
+                       if text.strip() == wrapper_call)
+              files = [(path, path.read_text()) for path in
+                       (temp / fixture).glob("*.runtime-optimized.after.mir")]
+              spans = set()
+              for name, count in bodies.items():
+                  matches = [(path, text) for path, text in files
+                             if re.search(rf"^fn {name}\(", text, re.M)]
+                  if len(matches) != 1:
+                      sys.exit(f"Expected one optimized body for {name}, found {len(matches)}")
+                  path, text = matches[0]
+                  pointer_locals = set(re.findall(
+                      rf"^\s*let (?:mut )?(_\d+): {re.escape(signature)};", text, re.M
+                  ))
+                  anchored = [call for call in calls.finditer(text)
+                              if f"{source.name}:{line}:" in call["span"]]
+                  if len(anchored) != count:
+                      sys.exit(f"Expected {count} calls at the wrapper span in {name}")
+                  for call in anchored:
+                      callee = call["callee"]
+                      local = re.fullmatch(r"(?:copy|move) (_\d+)", callee)
+                      if not (re.fullmatch(r"const (?:\w+::)*(?:IDENTITY|FLIP|WRITE)", callee)
+                              or (local and local[1] in pointer_locals)):
+                          sys.exit(f"Expected an indirect call in {name}: {call[0]}")
+                      spans.add(call["span"])
+                      print(f"{path.name}: {call[0].strip()}")
+              if len(spans) != 1:
+                  sys.exit(f"Expected one shared span in {fixture}, found {spans}")
+          PY
+
+      - name: Kani Uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani5286-kani"
+          mkdir -p "$output"
+          cargo run -p compiletest --quiet -- --suite kani --mode kani Uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            2>&1 | tee "$output/compiletest.txt"
+          grep -Fx 'test [kani] kani/Uninit/fn_ptr_single_target.rs ... ok' "$output/compiletest.txt"
+          grep -F 'Complete - 8 successfully verified harnesses, 0 failures, 8 total.' \
+            "$output/Uninit/fn_ptr_single_target/fn_ptr_single_target.out"
