@@ -993,15 +993,18 @@ fn drop_impl_glue(place: &Place, ty: Ty, unwind: &UnwindAction) -> Option<Instan
 }
 
 /// The drop glue of a `Drop` terminator of a whole local, without a cleanup edge, of one of the
-/// two array helpers of `core` whose element type `T` is a pointer-free scalar or a cell of one
-/// (`scalar_or_cell`), and that codegen lowers to a call of the glue (`codegen_drop`):
+/// array helpers of `core` below that codegen lowers to a call of the glue (`codegen_drop`).
+/// For `Guard` and `IntoIter`, `T` must pass `scalar_or_cell`:
 /// - `core::array::Guard<'_, T>`, which `try_from_fn_erased` drops on the early return of `?`:
 ///   its `Drop` impl drops the initialized prefix of the array through
 ///   `<[MaybeUninit<T>]>::assume_init_drop` and `drop_in_place::<[T]>`, that is, a call of the
 ///   empty drop glue of `[T]` (`empty_drop_glue_call`);
 /// - `core::array::iter::IntoIter<T, N>` (diagnostic item `ArrayIntoIter`), the by-value array
 ///   iterator of a `for` loop: its `Drop` impl drops the remaining elements only when
-///   `needs_drop::<T>()` holds, which is false for `T` without drop glue (`holds_no_drop`).
+///   `needs_drop::<T>()` holds, which is false for `T` without drop glue (`holds_no_drop`);
+/// - `core::array::drain::Drain<'_, '_, (), F>` in `try_map`: its `Drop` impl reads `ptr` and
+///   the ZST length in `end_or_len`, constructs a raw slice and calls `drop_in_place::<[()]>`.
+///   The glue for `[()]` is empty, and `f` is a borrowed closure, so the drop does not drop `F`.
 ///
 /// The planner visits the glue as an ordinary callee, so every terminator of the glue, of the
 /// impl and of their callees has the usual checks, and points-to analyzes the same call
@@ -1016,16 +1019,32 @@ fn array_drop_glue(tcx: TyCtxt, place: &Place, ty: Ty, unwind: &UnwindAction) ->
     }
     let did = rustc_internal::internal(tcx, def).did();
     let into_iter = tcx.get_diagnostic_item(rustc_span::Symbol::intern("ArrayIntoIter"));
-    let guard = tcx.crate_name(did.krate) == rustc_span::sym::core
-        && tcx.item_name(did).as_str() == "Guard"
-        && tcx.item_name(tcx.parent(did)).as_str() == "array";
-    // `Guard<'_, T>` and `IntoIter<T, N>` both have one type argument, the element type.
-    let element = args.0.iter().find_map(|arg| arg.ty().copied());
+    // The first type argument is the element type. Drain's second is the borrowed closure type.
+    let element = args.0.iter().find_map(|arg| arg.ty().copied())?;
+    let supported = if into_iter == Some(did) {
+        scalar_or_cell(tcx, element)
+    } else if tcx.crate_name(did.krate) == rustc_span::sym::core {
+        match tcx.item_name(did).as_str() {
+            "Guard" => {
+                tcx.item_name(tcx.parent(did)).as_str() == "array" && scalar_or_cell(tcx, element)
+            }
+            "Drain" => {
+                let drain = tcx.parent(did);
+                let array = tcx.opt_parent(drain)?;
+                element.kind().is_unit()
+                    && tcx.opt_item_name(drain).is_some_and(|name| name.as_str() == "drain")
+                    && tcx.opt_item_name(array).is_some_and(|name| name.as_str() == "array")
+                    && tcx.parent(array).is_crate_root()
+            }
+            _ => false,
+        }
+    } else {
+        false
+    };
     let glue = Instance::resolve_drop_in_place(ty);
     (place.projection.is_empty()
         && !matches!(unwind, UnwindAction::Cleanup(_))
-        && (guard || into_iter == Some(did))
-        && element.is_some_and(|element| scalar_or_cell(tcx, element))
+        && supported
         && glue.kind == InstanceKind::Shim
         && !glue.is_empty_shim())
     .then_some(glue)
