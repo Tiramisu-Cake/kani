@@ -173,6 +173,13 @@ jobs:
             done
           done
 
+          # A verdict line without readable property results, in any CBMC run.
+          parse_errors=$(awk -F'\t' '$5 == "PARSE_ERROR" {print $1 "/" $2}' "$output/toggles.tsv" |
+            paste -sd ' ')
+          if [[ -n "$parse_errors" ]]; then
+            problems+=("unreadable CBMC results: $parse_errors")
+          fi
+
           # The same fixtures through `cargo kani`, as the reports ran them: one run over all
           # harnesses, the verdict of each one.
           control="$output/cargo-control"

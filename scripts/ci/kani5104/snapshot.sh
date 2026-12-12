@@ -41,7 +41,9 @@
 # is reachable, so the raw CBMC verdict of every Kani harness is FAILED. `raw` is that verdict.
 # `verdict` is the one Kani reports: FAILED if a property of a class other than
 # `reachability_check` and `cover` fails, UNKNOWN if none fails but such a property is UNKNOWN,
-# ERROR or NOT CHECKED, SUCCESSFUL otherwise, and NONE if CBMC printed no verdict.
+# ERROR or NOT CHECKED, SUCCESSFUL otherwise, and NONE if CBMC printed no verdict. It is
+# PARSE_ERROR if CBMC printed a verdict but no property result line could be read, or a raw
+# FAILED verdict with no failed property among the lines read: the format is not the expected one.
 #
 # Work files go to $KANI5104_WORK (default OUT/work). No step stops the script: each records its
 # exit status in summary.tsv, and the caller decides what is unexpected.
@@ -71,10 +73,12 @@ results() {
 # checks that did not fail, i.e. properties CBMC found unreachable. `covers`: each cover with
 # SATISFIED (its property failed) or UNSATISFIED.
 assess() {
-    local log=$1 lines undecided
+    local log=$1 lines undecided count any_failure
     raw=$(sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$log" | paste -sd ' ')
     raw=${raw:-NONE}
     lines=$(results "$log")
+    count=$(grep -c . <<< "$lines")
+    any_failure=$(awk -F'\t' '$2 == "FAILURE" {print "yes"; exit}' <<< "$lines")
     failed=$(awk -F'\t' '$1 != "reachability_check" && $1 != "cover" && $2 == "FAILURE" {
         print $3}' <<< "$lines" | paste -sd ';')
     undecided=$(awk -F'\t' '$1 != "reachability_check" && $1 != "cover" &&
@@ -86,6 +90,8 @@ assess() {
         paste -sd ';')
     if [[ "$raw" == NONE ]]; then
         verdict=NONE
+    elif ((count == 0)) || [[ "$raw" == *FAILED* && -z "$any_failure" ]]; then
+        verdict=PARSE_ERROR
     elif [[ -n "$failed" ]]; then
         verdict=FAILED
     elif [[ -n "$undecided" ]]; then
