@@ -1,0 +1,59 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani 5104 CBMC reproducers
+on:
+  push:
+    branches:
+      - uninit-ci/kani5104-loc-20261212
+
+permissions:
+  contents: read
+
+env:
+  NO_COLOR: '1'
+
+jobs:
+  reproducers:
+    if: github.ref == 'refs/heads/uninit-ci/kani5104-loc-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -6 --format='commit=%H tree=%T parent=%P %s'
+          sha256sum kani-dependencies .github/workflows/kani5104-cbmc-repro.yml \
+            scripts/ci/kani5104/cbmc-repro.sh scripts/ci/kani5104/repro/*.c \
+            scripts/ci/kani5104/c/*.c scripts/ci/kani5104/goto/*.goto
+
+      # The CBMC release that Kani's setup installs on Ubuntu
+      # (scripts/setup/ubuntu/install_deps.sh); Kani itself is not built.
+      - name: Install CBMC
+        run: |
+          ./scripts/setup/ubuntu/install_cbmc.sh
+          source kani-dependencies
+          cbmc --version
+          cbmc --version | grep -q "(cbmc-$CBMC_VERSION)"
+          sha256sum "$(command -v cbmc)"
+
+      - name: Run reproducers
+        run: scripts/ci/kani5104/cbmc-repro.sh "$GITHUB_WORKSPACE/build/kani5104-cbmc"
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kani5104-cbmc-repro
+          path: build/kani5104-cbmc
+          if-no-files-found: warn
