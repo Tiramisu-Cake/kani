@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+#
+# Stage snapshots of the fixtures of issue 5104.
+#
+# usage: snapshot.sh rust FIXTURE.rs HARNESS OUT
+#        snapshot.sh c FIXTURE.c OUT CBMC_ARGS_FILE
+#
+# rust mode writes to OUT:
+#   mir/*.mir                  MIR of the compiled items: `*.kani.mir` is the body Kani codegens
+#                              (after its transformations), any other `*.mir` is rustc's output
+#   stage0-kani.goto           GOTO from Kani, linked, before goto-instrument (`--only-codegen`)
+#   stage1-instrumented.goto   the model after goto-instrument, as Kani hands it to CBMC
+#   stageN.functions.txt       `goto-instrument --show-goto-functions` of stage 0 and 1
+#   stageN.c                   `goto-instrument --dump-c` of stage 0 and 1
+#   stageN.validate.txt        `goto-instrument --validate-goto-model` of stage 0 and 1
+#   stage2-cbmc.functions.txt  the program after CBMC's own processing, with Kani's CBMC options
+#   stage3-ssa.txt             the symex equation (`--program-only`), with Kani's CBMC options
+#   stage3-byte-ops.txt        the byte operations of the equation (`--show-byte-ops`)
+#   kani.log                   `--verbose --output-format old --cbmc-args --trace`: the commands
+#                              Kani ran and the full CBMC trace of each failed property
+#   cbmc-args.txt              Kani's CBMC options without the input file, `--trace` and
+#                              `--verbosity`, one per line
+#   toggles/NAME.txt           a direct CBMC run of stage 1 with one change to Kani's options
+#   toggles.tsv                harness, toggle, exit status, verdict, failed properties
+#   summary.tsv                key and value of each step: exit status, file count, sha256
+# c mode compiles the C file with goto-cc and runs CBMC with CBMC's defaults and with the options
+# in CBMC_ARGS_FILE, and writes the same kind of files.
+#
+# Work files go to $KANI5104_WORK (default OUT/work). No step stops the script: each records its
+# exit status in summary.tsv, and the caller decides what is unexpected.
+
+set -o nounset
+set -o pipefail
+
+record() {
+    printf '%s\t%s\n' "$1" "$2" >> "$summary"
+}
+
+# The verdict lines of a CBMC log, joined, or NONE.
+verdict() {
+    local found
+    found=$(sed -nE 's/^VERIFICATION (SUCCESSFUL|FAILED)$/\1/p' "$1" | paste -sd ' ')
+    printf '%s\n' "${found:-NONE}"
+}
+
+# The failed properties of a CBMC log in the old output format, joined with `;`.
+failures() {
+    grep -E ': FAILURE$' "$1" | sed -E 's/: FAILURE$//' | paste -sd ';'
+}
+
+# only LABEL DIR FIND-ARGS...: print the single file under DIR that matches, and record the count.
+only() {
+    local label=$1 dir=$2
+    shift 2
+    local found=()
+    if [[ -d "$dir" ]]; then
+        mapfile -t found < <(find "$dir" -type f "$@" | sort)
+    fi
+    record "files:$label" "${#found[@]}"
+    if [[ ${#found[@]} -eq 1 ]]; then
+        printf '%s\n' "${found[0]}"
+    fi
+}
+
+# dump STAGE GOTO: the goto-instrument views of one GOTO binary.
+dump() {
+    local stage=$1 goto=$2
+    record "sha256:$stage" "$(sha256sum < "$goto" | cut -d' ' -f1)"
+    goto-instrument --show-goto-functions "$goto" > "$out/$stage.functions.txt" 2>&1
+    record "exit:$stage.functions" $?
+    goto-instrument --dump-c "$goto" "$out/$stage.c" > "$out/$stage.dump-c.log" 2>&1
+    record "exit:$stage.dump-c" $?
+    goto-instrument --validate-goto-model "$goto" "$work/$stage.validated.goto" \
+        > "$out/$stage.validate.txt" 2>&1
+    record "exit:$stage.validate" $?
+}
+
+# minus OPTION COUNT: set `args` to `base` without OPTION and the COUNT words after it.
+minus() {
+    local option=$1 count=$2 skip=0 word
+    args=()
+    for word in "${base[@]}"; do
+        if ((skip > 0)); then
+            skip=$((skip - 1))
+            continue
+        fi
+        if [[ "$word" == "$option" ]]; then
+            skip=$count
+            continue
+        fi
+        args+=("$word")
+    done
+}
+
+# toggle NAME EXTRA...: run CBMC on `input` with `args` and EXTRA, with a trace.
+toggle() {
+    local name=$1
+    shift
+    local log="$out/toggles/$name.txt" status
+    {
+        printf 'cbmc'
+        printf ' %q' "${args[@]}" "$@" --trace "$input"
+        printf '\n'
+    } > "$log"
+    timeout 900 cbmc "${args[@]}" "$@" --trace "$input" >> "$log" 2>&1
+    status=$?
+    printf '%s\t%s\t%s\t%s\t%s\n' "$case_name" "$name" "$status" "$(verdict "$log")" \
+        "$(failures "$log")" >> "$out/toggles.tsv"
+}
+
+# The toggles: each changes one thing in Kani's CBMC options. They are chosen to separate the
+# dereference of a pointer with several targets, field sensitivity, the simplifier and constant
+# propagation in symex, and the array encoding and solver after symex.
+toggles() {
+    args=("${base[@]}")
+    toggle kani
+    minus --slice-formula 0
+    toggle no-slice-formula
+    args=("${base[@]}")
+    toggle no-simplify --no-simplify
+    toggle no-propagation --no-propagation
+    toggle no-simplify-no-propagation --no-simplify --no-propagation
+    toggle no-array-field-sensitivity --no-array-field-sensitivity
+    toggle symex-cache-dereferences --symex-cache-dereferences
+    toggle paths-lifo --paths lifo
+    toggle arrays-uf-always --arrays-uf-always
+    toggle arrays-uf-never --arrays-uf-never
+    toggle refine-arrays --refine-arrays
+    toggle validate --validate-goto-model --validate-ssa-equation
+    minus --sat-solver 1
+    toggle minisat
+    toggle z3 --z3
+    minus --object-bits 1
+    toggle object-bits-32 --object-bits 32
+}
+
+rust_mode() {
+    local fixture harness
+    fixture=$(realpath "$1")
+    harness=$2
+    case_name=$harness
+    local codegen="$work/codegen" verify="$work/verify"
+    rm -rf "$codegen" "$verify"
+
+    # The edition of the crates in the reports, and a MIR dump. Both runs use the same flags, so
+    # they compile the same model; summary.tsv compares the two symbol tables.
+    export RUSTFLAGS="--edition=2021 --emit mir"
+
+    timeout 1200 kani "$fixture" --harness "$harness" --exact --target-dir "$codegen" \
+        --keep-temps --only-codegen > "$out/codegen.log" 2>&1
+    record exit:codegen $?
+
+    mkdir -p "$out/mir"
+    find "$codegen" -type f -name '*.mir' -exec cp -t "$out/mir" {} +
+    record files:mir "$(find "$out/mir" -type f | wc -l)"
+
+    local symtab0 goto0
+    symtab0=$(only symtab0 "$codegen" -name '*.symtab.out')
+    goto0=$(only goto0 "$codegen" -name '*.out' ! -name '*.symtab.out')
+    if [[ -n "$goto0" ]]; then
+        cp "$goto0" "$out/stage0-kani.goto"
+        dump stage0 "$out/stage0-kani.goto"
+    fi
+
+    timeout 1200 kani "$fixture" --harness "$harness" --exact --target-dir "$verify" \
+        --keep-temps --verbose -Z unstable-options --output-format old --cbmc-args --trace \
+        > "$out/kani.log" 2>&1
+    record exit:kani $?
+    record verdict:kani "$(verdict "$out/kani.log")"
+    record failed:kani "$(failures "$out/kani.log")"
+
+    local symtab1 goto1
+    symtab1=$(only symtab1 "$verify" -name '*.symtab.out')
+    if [[ -n "$symtab0" && -n "$symtab1" ]] && cmp -s "$symtab0" "$symtab1"; then
+        record symtab-same yes
+    else
+        record symtab-same no
+    fi
+    goto1=$(only goto1 "$verify" -name '*.out' ! -name '*.symtab.out')
+    if [[ -z "$goto1" ]]; then
+        return
+    fi
+    cp "$goto1" "$out/stage1-instrumented.goto"
+    dump stage1 "$out/stage1-instrumented.goto"
+    input="$out/stage1-instrumented.goto"
+
+    # Kani's CBMC command, as `--verbose` printed it, without the input file, `--trace` and
+    # `--verbosity`. Kani quotes no argument here: none of them has a space.
+    local line word skip=0 words=()
+    line=$(grep -m1 -E '^\[Kani\] Running: `cbmc ' "$out/kani.log")
+    line=${line#'[Kani] Running: `cbmc '}
+    line=${line%'`'}
+    read -ra words <<< "$line"
+    base=()
+    for word in "${words[@]}"; do
+        if ((skip > 0)); then
+            skip=$((skip - 1))
+            continue
+        fi
+        case "$word" in
+            --trace) ;;
+            --verbosity) skip=1 ;;
+            *.out) ;;
+            *) base+=("$word") ;;
+        esac
+    done
+    printf '%s\n' "${base[@]}" > "$out/cbmc-args.txt"
+    record cbmc-args "${base[*]}"
+    if [[ ${#base[@]} -eq 0 ]]; then
+        return
+    fi
+
+    cbmc "${base[@]}" --show-goto-functions "$input" > "$out/stage2-cbmc.functions.txt" 2>&1
+    record exit:stage2.functions $?
+    cbmc "${base[@]}" --program-only "$input" > "$out/stage3-ssa.txt" 2>&1
+    record exit:stage3.ssa $?
+    cbmc "${base[@]}" --show-byte-ops "$input" > "$out/stage3-byte-ops.txt" 2>&1
+    record exit:stage3.byte-ops $?
+
+    toggles
+}
+
+c_mode() {
+    local fixture
+    fixture=$(realpath "$1")
+    case_name=$(basename "$fixture")
+    mapfile -t base < "$2"
+    record cbmc-args "${base[*]}"
+
+    goto-cc "$fixture" -o "$out/stage0-goto-cc.goto" > "$out/goto-cc.log" 2>&1
+    record exit:goto-cc $?
+    dump stage0 "$out/stage0-goto-cc.goto"
+    input="$out/stage0-goto-cc.goto"
+
+    # CBMC's defaults, as in the report of the C program.
+    args=()
+    toggle defaults
+    if [[ ${#base[@]} -eq 0 ]]; then
+        return
+    fi
+    cbmc "${base[@]}" --show-goto-functions "$input" > "$out/stage2-cbmc.functions.txt" 2>&1
+    record exit:stage2.functions $?
+    cbmc "${base[@]}" --program-only "$input" > "$out/stage3-ssa.txt" 2>&1
+    record exit:stage3.ssa $?
+    cbmc "${base[@]}" --show-byte-ops "$input" > "$out/stage3-byte-ops.txt" 2>&1
+    record exit:stage3.byte-ops $?
+    toggles
+}
+
+mode=$1
+shift
+case "$mode" in
+    rust) out=$3 ;;
+    c) out=$2 ;;
+    *)
+        echo "usage: snapshot.sh rust FIXTURE.rs HARNESS OUT | c FIXTURE.c OUT CBMC_ARGS_FILE" >&2
+        exit 2
+        ;;
+esac
+mkdir -p "$out/toggles"
+out=$(realpath "$out")
+work=${KANI5104_WORK:-$out/work}
+mkdir -p "$work"
+summary="$out/summary.tsv"
+: > "$summary"
+: > "$out/toggles.tsv"
+base=()
+args=()
+input=
+case_name=
+
+case "$mode" in
+    rust) rust_mode "$1" "$2" ;;
+    c) c_mode "$1" "$3" ;;
+esac
+exit 0

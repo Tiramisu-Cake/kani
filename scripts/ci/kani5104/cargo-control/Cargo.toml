@@ -1,0 +1,18 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+# Runs the fixtures of issue 5104 through `cargo kani`, the way the reports ran them, as a control
+# for the standalone `kani FILE` runs of the snapshot script.
+[package]
+name = "kani5104-cargo-control"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
