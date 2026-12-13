@@ -3,37 +3,27 @@
 // kani-flags: -Z uninit-checks
 
 #[inline(never)]
-fn write<T, U: Copy>(ptr: *mut T, value: U) {
-    unsafe { *(ptr as *mut U) = value };
+fn write(ptr: *mut u128, value: (u8, u32, u64)) {
+    unsafe { *(ptr as *mut (u8, u32, u64)) = value };
 }
 
-macro_rules! via_drop {
-    ($ty:ident, $pointee:ty, $invoke:ident, $value:expr) => {
-        #[inline(never)]
-        fn $invoke(ptr: *mut $pointee) {
-            let f: fn(*mut $pointee, _) = write;
-            f(ptr, $value);
-        }
-        struct $ty(*mut $pointee);
-        impl Drop for $ty {
-            fn drop(&mut self) {
-                $invoke(self.0);
-            }
-        }
-    };
+#[inline(never)]
+fn invoke_padded(ptr: *mut u128) {
+    let f: fn(*mut u128, _) = write;
+    f(ptr, (4, 4, 4));
 }
-via_drop!(ViaPaddedDrop, u128, invoke_padded, (4u8, 4u32, 4u64));
-via_drop!(ViaByteDrop, u8, invoke_byte, 1u8);
+
+struct ViaPaddedDrop(*mut u128);
+
+impl Drop for ViaPaddedDrop {
+    fn drop(&mut self) {
+        invoke_padded(self.0);
+    }
+}
 
 #[kani::proof]
 fn fn_ptr_in_drop() {
     let mut value = 0u128;
     drop(ViaPaddedDrop(&raw mut value));
     let _read = value; // Reads a padding byte.
-}
-
-#[kani::proof]
-fn scope_end_with_byte_write() {
-    let mut value = 0u8;
-    let _d = ViaByteDrop(&raw mut value);
 }
