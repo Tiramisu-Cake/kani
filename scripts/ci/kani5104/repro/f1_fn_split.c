@@ -1,10 +1,11 @@
 // Copyright Kani Contributors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-// Form 1 of issue 5104 without Kani, third attempt. As f1_split_cast.c, but the cast to a byte
-// pointer, the byte offset and the cast back are in separate functions, as Kani's `add` calls
-// `wrapping_byte_offset` and `wrapping_add`. Expected by the source: verifies. Predicted with
-// CBMC 6.11.0 defaults: the assertion fails with c = 1.
+// Form 1 of issue 5104 without Kani. As f1_split_cast.c, but the cast to a byte pointer, the byte
+// offset and the cast back are in separate functions, as Kani's `add` calls `wrapping_byte_offset`
+// and `wrapping_add`. Expected by the source: verifies. CBMC 6.11.0 (run 49097907339): the
+// assertion fails with the defaults, Kani's options, --no-simplify and --paths lifo; it verifies
+// with --no-propagation.
 #include <assert.h>
 
 typedef unsigned char row[1];

@@ -3,9 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 #
 # cbmc-repro.sh OUT: run CBMC alone, without Kani, on
-# - the C programs in repro/ and c/rows.c, c/f7.c;
-# - two GOTO binaries that Kani produced for the harnesses f7_min and rows_each_mut in run
-#   48974114787 (goto/, the stage1-instrumented.goto files of that run's artifact).
+# - the C programs listed in c_cases below;
+# - unless RUN_GOTO=0, two GOTO binaries that Kani produced for the harnesses f7_min and
+#   rows_each_mut in run 48974114787 (goto/, the stage1-instrumented.goto files of that run's
+#   artifact).
+# Run 48999685622 (commit 8ff6345c92) ran the other programs in repro/ and c/, and the GOTO
+# binaries.
 #
 # Each program runs with a few option sets. A verdict run adds one line to OUT/results.tsv:
 # case, run, exit status, CBMC verdict line, status of the target property, status of its
