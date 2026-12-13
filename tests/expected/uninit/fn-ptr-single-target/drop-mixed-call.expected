@@ -1,0 +1,6 @@
+invoke.unsupported_construct.\
+ - Status: FAILURE\
+ - Description: "Kani does not support memory initialization checks across calls through function pointers
+Verification failed for - mixed_call_and_drop
+Verification failed for - mixed_direct_and_vtable_drop
+Complete - 0 successfully verified harnesses, 2 failures, 2 total.

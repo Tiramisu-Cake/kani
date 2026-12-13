@@ -101,7 +101,9 @@ where
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 enum CollectionReason {
     DirectCall,
+    Drop,
     IndirectCall,
+    VTableDrop,
     VTableMethod,
     Static,
     StaticDrop,
@@ -196,11 +198,7 @@ impl<'tcx, 'a> MonoItemsCollector<'tcx, 'a> {
             let alloc = def.eval_initializer().unwrap();
             debug!(?alloc, "visit_static: initializer");
             for (_, prov) in alloc.provenance.ptrs {
-                next_items.extend(
-                    collect_alloc_items(self.tcx, prov.0)
-                        .into_iter()
-                        .map(|item| CollectedItem { item, reason: CollectionReason::Static }),
-                );
+                next_items.extend(collect_alloc_items(self.tcx, prov.0));
             }
         }
 
@@ -260,11 +258,13 @@ impl MonoItemsFnCollector<'_, '_> {
 
         // Add the destructor for the concrete type.
         let instance = Instance::resolve_drop_in_place(concrete_ty);
-        self.collect_instance(instance, false);
+        self.collect_instance(instance, CollectionReason::VTableDrop);
     }
 
     /// Collect an instance depending on how it is used (invoked directly or via fn_ptr).
-    fn collect_instance(&mut self, instance: Instance, is_direct_call: bool) {
+    fn collect_instance(&mut self, instance: Instance, reason: CollectionReason) {
+        let is_direct_call =
+            matches!(reason, CollectionReason::DirectCall | CollectionReason::Drop);
         let should_collect = match instance.kind {
             InstanceKind::Virtual { .. } => {
                 // Instance definition has no body.
@@ -286,11 +286,6 @@ impl MonoItemsFnCollector<'_, '_> {
         };
         if should_collect && should_codegen_locally(&instance) {
             trace!(?instance, "collect_instance");
-            let reason = if is_direct_call {
-                CollectionReason::DirectCall
-            } else {
-                CollectionReason::IndirectCall
-            };
             self.collected.insert(CollectedItem { item: instance.into(), reason });
         }
     }
@@ -299,11 +294,7 @@ impl MonoItemsFnCollector<'_, '_> {
     fn collect_allocation(&mut self, alloc: &Allocation) {
         debug!(?alloc, "collect_allocation");
         for (_, id) in &alloc.provenance.ptrs {
-            self.collected.extend(
-                collect_alloc_items(self.tcx, id.0)
-                    .into_iter()
-                    .map(|item| CollectedItem { item, reason: CollectionReason::Static }),
-            )
+            self.collected.extend(collect_alloc_items(self.tcx, id.0));
         }
     }
 }
@@ -356,7 +347,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
                 let fn_kind = operand.ty(self.body.locals()).unwrap().kind();
                 if let RigidTy::FnDef(fn_def, args) = fn_kind.rigid().unwrap() {
                     let instance = Instance::resolve_for_fn_ptr(*fn_def, args).unwrap();
-                    self.collect_instance(instance, false);
+                    self.collect_instance(instance, CollectionReason::IndirectCall);
                 } else {
                     unreachable!("Expected FnDef type, but got: {:?}", fn_kind);
                 }
@@ -372,7 +363,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
                         let instance =
                             Instance::resolve_closure(*def_id, args, ClosureKind::FnOnce)
                                 .expect("failed to normalize and resolve closure during codegen");
-                        self.collect_instance(instance, false);
+                        self.collect_instance(instance, CollectionReason::IndirectCall);
                     }
                     _ => unreachable!("Unexpected type: {:?}", source_ty),
                 }
@@ -428,7 +419,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
                 let fn_ty = func.ty(self.body.locals()).unwrap();
                 if let TyKind::RigidTy(RigidTy::FnDef(fn_def, args)) = fn_ty.kind() {
                     let instance = Instance::resolve(fn_def, &args).unwrap();
-                    self.collect_instance(instance, true);
+                    self.collect_instance(instance, CollectionReason::DirectCall);
                 } else {
                     assert!(
                         matches!(fn_ty.kind().rigid(), Some(RigidTy::FnPtr(..))),
@@ -439,7 +430,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
             TerminatorKind::Drop { ref place, .. } => {
                 let place_ty = place.ty(self.body.locals()).unwrap();
                 let instance = Instance::resolve_drop_in_place(place_ty);
-                self.collect_instance(instance, true);
+                self.collect_instance(instance, CollectionReason::Drop);
             }
             TerminatorKind::InlineAsm { .. } => {
                 // We don't support inline assembly. This shall be replaced by an unsupported
@@ -469,7 +460,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
     fn visit_ty(&mut self, ty: &Ty, _: Location) {
         if let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() {
             let instance = Instance::resolve(def, &args).unwrap();
-            self.collect_instance(instance, true);
+            self.collect_instance(instance, CollectionReason::DirectCall);
         }
         self.super_ty(ty);
     }
@@ -499,9 +490,10 @@ fn should_codegen_locally(instance: &Instance) -> bool {
     !instance.is_foreign_item()
 }
 
-fn collect_alloc_items(tcx: TyCtxt, alloc_id: AllocId) -> Vec<MonoItem> {
+fn collect_alloc_items(tcx: TyCtxt, alloc_id: AllocId) -> Vec<CollectedItem> {
     trace!(?alloc_id, "collect_alloc_items");
     let mut items = vec![];
+    let as_static = |item| CollectedItem { item, reason: CollectionReason::Static };
     match GlobalAlloc::from(alloc_id) {
         GlobalAlloc::Static(def) => {
             if is_anon_static(tcx, def.def_id()) {
@@ -517,20 +509,24 @@ fn collect_alloc_items(tcx: TyCtxt, alloc_id: AllocId) -> Vec<MonoItem> {
                 // This differ from rustc's collector since rustc does not include static from
                 // upstream crates.
                 let instance = Instance::try_from(CrateItem::from(def)).unwrap();
-                should_codegen_locally(&instance).then(|| items.push(MonoItem::from(def)));
+                should_codegen_locally(&instance).then(|| items.push(as_static(def.into())));
             }
         }
         GlobalAlloc::Function(instance) => {
-            should_codegen_locally(&instance).then(|| items.push(MonoItem::from(instance)));
+            should_codegen_locally(&instance).then(|| items.push(as_static(instance.into())));
         }
         GlobalAlloc::Memory(alloc) => {
             items.extend(
                 alloc.provenance.ptrs.iter().flat_map(|(_, prov)| collect_alloc_items(tcx, prov.0)),
             );
         }
-        vtable_alloc @ GlobalAlloc::VTable(..) => {
+        vtable_alloc @ GlobalAlloc::VTable(ty, ..) => {
             let vtable_id = vtable_alloc.vtable_allocation().unwrap();
             items = collect_alloc_items(tcx, vtable_id);
+            let drop = MonoItem::Fn(Instance::resolve_drop_in_place(ty));
+            for entry in items.iter_mut().filter(|entry| entry.item == drop) {
+                entry.reason = CollectionReason::VTableDrop;
+            }
         }
         GlobalAlloc::TypeId { ty: _ } => {}
     };
@@ -557,6 +553,22 @@ struct Node(pub MonoItem);
 struct CollectedNode(pub CollectedItem);
 
 impl CallGraph {
+    pub(crate) fn successors(&self, item: &MonoItem) -> impl Iterator<Item = &MonoItem> {
+        self.edges.get(&Node(item.clone())).into_iter().flatten().map(|edge| &edge.0.item)
+    }
+
+    pub(crate) fn implicit_drop_targets(&self) -> impl Iterator<Item = &MonoItem> {
+        self.edges.values().flatten().filter_map(|edge| {
+            matches!(
+                edge.0.reason,
+                CollectionReason::Drop
+                    | CollectionReason::StaticDrop
+                    | CollectionReason::VTableDrop
+            )
+            .then_some(&edge.0.item)
+        })
+    }
+
     /// Add a new node into a graph.
     fn add_node(&mut self, item: MonoItem) {
         let node = Node(item);
