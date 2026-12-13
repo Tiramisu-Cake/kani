@@ -12,8 +12,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   NO_COLOR: '1'
-  PR_HEAD: c4039fcea120ae2cbcf02fc3596669d780f10680
-  PREVIOUS_CI_HEAD: dee19ad0c46e37fdf28729a487ef5027e50ab99b
+  PR_HEAD: 8edc9836dcf6585e6f2b02cc6a43949d271b79a3
+  PREVIOUS_CI_HEAD: be960f0b4ab1a739a9793986061abe16cbe013ce
 
 jobs:
   uninit:
@@ -27,14 +27,14 @@ jobs:
       - name: Checkout Kani
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          fetch-depth: 3
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Check source identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "$PREVIOUS_CI_HEAD"
-          test "$(git rev-parse HEAD^^2)" = "$PR_HEAD"
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
           git diff --exit-code "$PR_HEAD" HEAD -- . ':(exclude).github/workflows'
           git log -1 --format='commit=%H%ntree=%T%nparent=%P'
           test -z "$(git status --porcelain)"
