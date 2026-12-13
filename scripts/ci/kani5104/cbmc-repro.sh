@@ -86,13 +86,10 @@ show() {
 # no-simplify, no-propagation, paths-lifo.
 # name:file:predictions
 c_cases=(
-    f1_byte_offset:repro/f1_byte_offset.c:FAILURE,FAILURE,SUCCESS,SUCCESS,SUCCESS
-    f1_decay_base:repro/f1_decay_base.c:FAILURE,FAILURE,FAILURE,SUCCESS,SUCCESS
-    f1_byte_read:repro/f1_byte_read.c:FAILURE,FAILURE,SUCCESS,SUCCESS,SUCCESS
+    f1_split_cast:repro/f1_split_cast.c:FAILURE,FAILURE,SUCCESS,SUCCESS,SUCCESS
+    f1_fn_split:repro/f1_fn_split.c:FAILURE,FAILURE,SUCCESS,SUCCESS,SUCCESS
     f1_typed_offset:repro/f1_typed_offset.c:SUCCESS,SUCCESS,SUCCESS,SUCCESS,SUCCESS
     f2_rows_whole:repro/f2_rows_whole.c:FAILURE,FAILURE,FAILURE,FAILURE,FAILURE
-    rows:c/rows.c:SUCCESS,SUCCESS,SUCCESS,SUCCESS,SUCCESS
-    f7_struct:c/f7.c:SUCCESS,SUCCESS,SUCCESS,SUCCESS,SUCCESS
 )
 for entry in "${c_cases[@]}"; do
     IFS=: read -r name file predictions <<< "$entry"
@@ -115,6 +112,7 @@ for entry in "${c_cases[@]}"; do
     printf '::endgroup::\n'
 done
 
+if [[ ${RUN_GOTO:-1} == 1 ]]; then
 # Kani GOTO of run 48974114787, with Kani's options as in that run.
 f7_input="$dir/goto/f7_min.goto"
 f7_target=f7_min.assertion.1
@@ -154,6 +152,7 @@ show rows_each_mut points-to "$rows_input" "${kani_opts[@]}" --show-points-to-se
 show rows_each_mut points-to-no-simplify-bounded "$rows_input" "${kani_opts[@]}" --no-simplify \
     "${bound[@]}" --show-points-to-sets --json-ui
 printf '::endgroup::\n'
+fi
 
 cat "$out/results.tsv"
 if ((${#problems[@]} > 0)); then

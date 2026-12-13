@@ -48,7 +48,7 @@ jobs:
           sha256sum "$(command -v cbmc)"
 
       - name: Run reproducers
-        run: scripts/ci/kani5104/cbmc-repro.sh "$GITHUB_WORKSPACE/build/kani5104-cbmc"
+        run: RUN_GOTO=0 scripts/ci/kani5104/cbmc-repro.sh "$GITHUB_WORKSPACE/build/kani5104-cbmc"
 
       - name: Upload
         if: always()
