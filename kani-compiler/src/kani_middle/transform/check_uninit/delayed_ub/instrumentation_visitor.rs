@@ -5,7 +5,7 @@
 //! UB. In practice, that means collecting all instructions where the place is featured.
 
 use crate::kani_middle::{
-    points_to::{MemLoc, PointsToGraph},
+    points_to::{MemLoc, PointsToGraph, unsupported_call_reason},
     transform::{
         body::{InsertPosition, MutableBody, SourceInstruction},
         check_uninit::{
@@ -15,10 +15,13 @@ use crate::kani_middle::{
     },
 };
 use rustc_middle::ty::TyCtxt;
-use rustc_public::mir::{
-    MirVisitor, Operand, Place, Rvalue, Statement, Terminator,
-    mono::Instance,
-    visit::{Location, PlaceContext},
+use rustc_public::{
+    mir::{
+        MirVisitor, Operand, Place, Rvalue, Statement, Terminator, TerminatorKind,
+        mono::Instance,
+        visit::{Location, PlaceContext},
+    },
+    ty::Span,
 };
 use std::collections::HashSet;
 
@@ -31,6 +34,8 @@ pub struct InstrumentationVisitor<'a, 'tcx> {
     points_to: &'a PointsToGraph<'tcx>,
     /// The list of places we should be looking for, ignoring others
     analysis_targets: &'a HashSet<MemLoc<'tcx>>,
+    /// Locally proven calls in a body with incomplete points-to coverage.
+    uncovered_fn_ptr_calls: Option<&'a HashSet<Span>>,
     current_instance: Instance,
     tcx: TyCtxt<'tcx>,
 }
@@ -44,6 +49,16 @@ impl TargetFinder for InstrumentationVisitor<'_, '_> {
                 after_instruction: vec![],
             };
             self.visit_basic_block(bb);
+            if self.uncovered_fn_ptr_calls.is_some_and(|calls| {
+                calls.contains(&bb.terminator.source_info.span)
+                    && matches!(&bb.terminator.kind, TerminatorKind::Call { func, .. }
+                        if func.ty(body.locals()).unwrap().kind().is_fn_ptr())
+            }) {
+                self.push_target(MemoryInitOp::Unsupported {
+                    reason: unsupported_call_reason("calls through function pointers"),
+                });
+            }
+            self.targets.push(self.current_target.clone());
         }
         self.targets
     }
@@ -53,6 +68,7 @@ impl<'a, 'tcx> InstrumentationVisitor<'a, 'tcx> {
     pub fn new(
         points_to: &'a PointsToGraph<'tcx>,
         analysis_targets: &'a HashSet<MemLoc<'tcx>>,
+        uncovered_fn_ptr_calls: Option<&'a HashSet<Span>>,
         current_instance: Instance,
         tcx: TyCtxt<'tcx>,
     ) -> Self {
@@ -65,6 +81,7 @@ impl<'a, 'tcx> InstrumentationVisitor<'a, 'tcx> {
             },
             points_to,
             analysis_targets,
+            uncovered_fn_ptr_calls,
             current_instance,
             tcx,
         }
@@ -103,10 +120,8 @@ impl MirVisitor for InstrumentationVisitor<'_, '_> {
         } else {
             unreachable!()
         }
-        // The local visitor checks call operands and reports unsupported calls.
+        // The local visitor checks call operands and reports calls without a proven target.
         self.super_terminator(term, location);
-        // Push the current target from the terminator onto the list.
-        self.targets.push(self.current_target.clone());
     }
 
     fn visit_rvalue(&mut self, rvalue: &Rvalue, location: Location) {
@@ -119,6 +134,9 @@ impl MirVisitor for InstrumentationVisitor<'_, '_> {
     }
 
     fn visit_place(&mut self, place: &Place, ptx: PlaceContext, location: Location) {
+        if self.analysis_targets.is_empty() {
+            return;
+        }
         // In order to check whether we should get-instrument the place, see if it resolves to the
         // analysis target.
         let needs_get = {

@@ -28,7 +28,6 @@ use crate::{
     intrinsics::Intrinsic,
     kani_middle::{
         points_to::{FnPtrTargets, MemLoc, PointsToGraph, fn_ptr_call_targets, fn_ptr_target},
-        reachability::CallGraph,
         transform::{RustcInternalMir, instance_body, is_adt_constructor},
     },
 };
@@ -41,7 +40,7 @@ use rustc_middle::{
 };
 use rustc_mir_dataflow::{Analysis, Forward, JoinSemiLattice};
 use rustc_public::mir::{
-    Body as StableBody,
+    Body as StableBody, TerminatorKind as StableTerminatorKind,
     mono::{Instance as StableInstance, InstanceKind as StableInstanceKind},
 };
 use rustc_public::rustc_internal;
@@ -62,7 +61,7 @@ type CtorBodies<'tcx> = RefCell<HashMap<StableInstance, CalleeBody<'tcx>>>;
 #[derive(Clone, Copy)]
 struct RunContext<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
-    call_graph: &'a CallGraph,
+    covered: &'a RefCell<HashSet<StableInstance>>,
     active_calls: &'a RefCell<HashSet<Instance<'tcx>>>,
     ctor_bodies: &'a CtorBodies<'tcx>,
 }
@@ -81,10 +80,8 @@ struct PointsToAnalysis<'a, 'tcx> {
     /// follow (see `fn_ptr_call_targets`).
     fn_ptr_targets: &'a FnPtrTargets,
     tcx: TyCtxt<'tcx>,
-    /// This will be used in the future to resolve function pointer and vtable calls. Currently, we
-    /// can resolve call graph edges just by looking at the terminators and erroring if we can't
-    /// resolve the callee.
-    call_graph: &'a CallGraph,
+    /// Original MIR bodies visited by the analysis, including the entry body.
+    covered: &'a RefCell<HashSet<StableInstance>>,
     /// This graph should contain a subset of the points-to graph reachable from function arguments.
     /// For the entry function it will be empty (as it supposedly does not have any parameters).
     initial_graph: PointsToGraph<'tcx>,
@@ -96,7 +93,7 @@ pub fn run_points_to_analysis<'tcx>(
     body: &StableBody,
     tcx: TyCtxt<'tcx>,
     instance: StableInstance,
-    call_graph: &CallGraph,
+    covered: &RefCell<HashSet<StableInstance>>,
 ) -> PointsToGraph<'tcx> {
     // Dataflow analysis does not yet work with StableMIR, so need to perform backward
     // conversion.
@@ -111,7 +108,7 @@ pub fn run_points_to_analysis<'tcx>(
         &fn_ptr_targets,
         internal_instance,
         PointsToGraph::empty(),
-        RunContext { tcx, call_graph, active_calls: &active_calls, ctor_bodies: &ctor_bodies },
+        RunContext { tcx, covered, active_calls: &active_calls, ctor_bodies: &ctor_bodies },
     )
 }
 
@@ -125,7 +122,8 @@ impl<'a, 'tcx> PointsToAnalysis<'a, 'tcx> {
         initial_graph: PointsToGraph<'tcx>,
         context: RunContext<'a, 'tcx>,
     ) -> PointsToGraph<'tcx> {
-        let RunContext { tcx, call_graph, active_calls, ctor_bodies } = context;
+        let RunContext { tcx, covered, active_calls, ctor_bodies } = context;
+        covered.borrow_mut().insert(rustc_internal::stable(instance));
         active_calls.borrow_mut().insert(instance);
         let analysis = Self {
             active_calls,
@@ -134,7 +132,7 @@ impl<'a, 'tcx> PointsToAnalysis<'a, 'tcx> {
             fn_ptr_targets,
             tcx,
             instance,
-            call_graph,
+            covered,
             initial_graph,
         };
         // This creates a fixpoint solver using the initial graph, the body, and extra information
@@ -238,10 +236,8 @@ impl<'tcx> Analysis<'tcx> for PointsToAnalysis<'_, 'tcx> {
             let func_ty = rustc_internal::stable(func.ty(self.body, self.tcx));
             // Instrumentation stops execution at unsupported calls before their effects occur.
             // A call through a function pointer with a proven target calls that target.
-            let Ok(callee) = resolve_callee(self.tcx, func_ty).or_else(|reason| {
-                let span = rustc_internal::stable(terminator.source_info.span);
-                fn_ptr_target(self.fn_ptr_targets, func_ty, span).ok_or(reason)
-            }) else {
+            let span = rustc_internal::stable(terminator.source_info.span);
+            let Some(callee) = resolve_call(self.tcx, func_ty, span, self.fn_ptr_targets) else {
                 return;
             };
             let instance = rustc_internal::internal(self.tcx, callee);
@@ -412,6 +408,46 @@ impl<'tcx> Analysis<'tcx> for PointsToAnalysis<'_, 'tcx> {
         _return_places: CallReturnPlaces<'_, 'tcx>,
     ) {
     }
+}
+
+/// Follow the same calls when there are no delayed UB targets, without computing aliases.
+pub(crate) fn collect_call_coverage(
+    tcx: TyCtxt,
+    entry: StableInstance,
+    covered: &mut HashSet<StableInstance>,
+) {
+    let mut pending = vec![entry];
+    while let Some(instance) = pending.pop() {
+        if !covered.insert(instance) {
+            continue;
+        }
+        let Some(body) = instance_body(tcx, instance) else {
+            covered.remove(&instance);
+            continue;
+        };
+        let targets =
+            fn_ptr_call_targets(tcx, &body.blocks, body.locals(), body.arg_locals().len());
+        for block in &body.blocks {
+            if let StableTerminatorKind::Call { func, .. } = &block.terminator.kind
+                && let Ok(ty) = func.ty(body.locals())
+                && let Some(callee) =
+                    resolve_call(tcx, ty, block.terminator.source_info.span, &targets)
+                && callee.kind != StableInstanceKind::Intrinsic
+                && !callee.is_foreign_item()
+            {
+                pending.push(callee);
+            }
+        }
+    }
+}
+
+fn resolve_call(
+    tcx: TyCtxt,
+    func_ty: StableTy,
+    span: rustc_public::ty::Span,
+    targets: &FnPtrTargets,
+) -> Option<StableInstance> {
+    resolve_callee(tcx, func_ty).ok().or_else(|| fn_ptr_target(targets, func_ty, span))
 }
 
 /// Resolve a supported direct callee without loading its body.
@@ -605,7 +641,7 @@ impl<'tcx> PointsToAnalysis<'_, 'tcx> {
             initial_graph,
             RunContext {
                 tcx: self.tcx,
-                call_graph: self.call_graph,
+                covered: self.covered,
                 active_calls: self.active_calls,
                 ctor_bodies: self.ctor_bodies,
             },

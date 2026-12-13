@@ -37,11 +37,11 @@ use rustc_public::{
         mono::{Instance, InstanceKind},
         visit::{Location, PlaceContext},
     },
-    ty::{AdtKind, ConstantKind, RigidTy, Ty, TyConstKind, TyKind},
+    ty::{AdtKind, ConstantKind, RigidTy, Span, Ty, TyConstKind, TyKind},
 };
 use std::collections::HashSet;
 
-pub struct CheckUninitVisitor<'tcx> {
+pub struct CheckUninitVisitor<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     instance: Instance,
     locals: Vec<LocalDecl>,
@@ -51,6 +51,8 @@ pub struct CheckUninitVisitor<'tcx> {
     has_stubs: bool,
     /// The targets of calls through function pointers that are instrumented as calls to them.
     fn_ptr_targets: FnPtrTargets,
+    /// Locally proven calls whose coverage the delayed UB pass still needs to confirm.
+    fn_ptr_calls: &'a mut HashSet<Span>,
     /// All target instructions in the body.
     targets: Vec<InitRelevantInstruction>,
     /// Current analysis target, eventually needs to be added to a list of all targets.
@@ -64,7 +66,7 @@ pub struct CheckUninitVisitor<'tcx> {
     address_only_from: Option<usize>,
 }
 
-impl TargetFinder for CheckUninitVisitor<'_> {
+impl TargetFinder for CheckUninitVisitor<'_, '_> {
     fn find_all(mut self, body: &MutableBody) -> Vec<InitRelevantInstruction> {
         self.locals = body.locals().to_vec();
         self.box_pointers = box_pointer_locals(body, &self.locals);
@@ -120,8 +122,13 @@ impl TargetFinder for CheckUninitVisitor<'_> {
     }
 }
 
-impl<'tcx> CheckUninitVisitor<'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, instance: Instance, has_stubs: bool) -> Self {
+impl<'a, 'tcx> CheckUninitVisitor<'a, 'tcx> {
+    pub fn new(
+        tcx: TyCtxt<'tcx>,
+        instance: Instance,
+        has_stubs: bool,
+        fn_ptr_calls: &'a mut HashSet<Span>,
+    ) -> Self {
         Self {
             tcx,
             instance,
@@ -129,6 +136,7 @@ impl<'tcx> CheckUninitVisitor<'tcx> {
             box_pointers: HashSet::new(),
             has_stubs,
             fn_ptr_targets: FnPtrTargets::new(),
+            fn_ptr_calls,
             targets: vec![],
             address_only_from: None,
             current_target: InitRelevantInstruction {
@@ -172,9 +180,9 @@ impl<'tcx> CheckUninitVisitor<'tcx> {
     }
 
     /// The proven targets of the calls through function pointers in `body` (see
-    /// `fn_ptr_call_targets`) that the points-to analysis follows too. The analysis reads the
-    /// original bodies. A stub can change the arguments reaching a call even when the stubbed
-    /// function and the function containing the indirect call are different.
+    /// `fn_ptr_call_targets`) that points-to can follow if it reaches this body. The analysis
+    /// reads the original bodies. A stub can change the arguments reaching a call even when the
+    /// stubbed function and the function containing the indirect call are different.
     fn proven_fn_ptr_targets(&self, body: &MutableBody) -> FnPtrTargets {
         if self.has_stubs {
             return FnPtrTargets::new();
@@ -373,7 +381,7 @@ impl<'tcx> CheckUninitVisitor<'tcx> {
     }
 }
 
-impl CheckUninitVisitor<'_> {
+impl CheckUninitVisitor<'_, '_> {
     /// For an aggregate `place = kind(operands)`, copy the state of each operand that is a place
     /// containing a union to the field of `place` it initializes.
     fn assign_union_fields(&mut self, place: &Place, kind: &AggregateKind, operands: &[Operand]) {
@@ -503,7 +511,7 @@ fn has_nested_union(ty: Ty) -> bool {
     )
 }
 
-impl MirVisitor for CheckUninitVisitor<'_> {
+impl MirVisitor for CheckUninitVisitor<'_, '_> {
     fn visit_statement(&mut self, stmt: &Statement, location: Location) {
         // Leave it as an exhaustive match to be notified when a new kind is added.
         match &stmt.kind {
@@ -746,6 +754,7 @@ impl MirVisitor for CheckUninitVisitor<'_> {
                         let span = term.source_info.span;
                         match fn_ptr_target(&self.fn_ptr_targets, func_ty, span) {
                             Some(target) => {
+                                self.fn_ptr_calls.insert(span);
                                 self.instrument_call_with_body(&target, args, destination)
                             }
                             _ => self.push_target(MemoryInitOp::Unsupported { reason }),

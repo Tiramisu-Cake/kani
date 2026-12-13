@@ -3,13 +3,13 @@
 
 //! Global transformation pass that injects checks that catch delayed UB caused by uninitialized memory.
 
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use crate::args::ExtraChecks;
-use crate::kani_middle::kani_functions::KaniFunction;
+use crate::kani_middle::kani_functions::{KaniFunction, KaniIntrinsic};
 use crate::kani_middle::{
-    points_to::{MemLoc, PointsToGraph, run_points_to_analysis},
+    points_to::{MemLoc, PointsToGraph, collect_call_coverage, run_points_to_analysis},
     reachability::CallGraph,
     transform::{
         BodyTransformation, GlobalPass, TransformationResult, body::CheckType,
@@ -88,64 +88,107 @@ impl GlobalPass for DelayedUbPass {
             })
             .collect();
 
-        // Only perform this analysis if there is something to analyze.
-        if !targets.is_empty() {
-            let mut analysis_targets = HashSet::new();
-            let mut global_points_to_graph = PointsToGraph::empty();
-            // Analyze aliasing for every harness.
-            for entry_item in starting_items {
-                // Convert each entry function into instance, if possible.
-                let entry_fn = match entry_item {
-                    MonoItem::Fn(instance) => Some(*instance),
-                    MonoItem::Static(static_def) => {
-                        let instance: Instance = (*static_def).into();
-                        instance.has_body().then_some(instance)
-                    }
-                    MonoItem::GlobalAsm(_) => None,
-                };
-                if let Some(instance) = entry_fn {
-                    let body = instance_body(tcx, instance).unwrap();
-                    let results = run_points_to_analysis(&body, tcx, instance, call_graph);
-                    global_points_to_graph.join(&results);
-                }
+        let has_fn_ptr_calls =
+            instances.iter().any(|instance| transformer.uninit_fn_ptr_calls.contains_key(instance));
+        if targets.is_empty() && !has_fn_ptr_calls {
+            return false;
+        }
+
+        let mut covered = RefCell::new(HashSet::new());
+        let mut global_points_to_graph = PointsToGraph::empty();
+        for entry_item in starting_items {
+            let Some(instance) = item_instance(entry_item) else { continue };
+            if targets.is_empty() {
+                collect_call_coverage(tcx, instance, covered.get_mut());
+            } else {
+                let body = instance_body(tcx, instance).unwrap();
+                let results = run_points_to_analysis(&body, tcx, instance, &covered);
+                global_points_to_graph.join(&results);
             }
+        }
 
-            // Since analysis targets are *pointers*, need to get its successors for instrumentation.
-            analysis_targets.extend(global_points_to_graph.successors(&targets));
+        let uncovered = if has_fn_ptr_calls {
+            uncovered_instances(call_graph, starting_items, &covered.into_inner())
+        } else {
+            HashSet::new()
+        };
+        // The targets are pointers. Instrument the places they may point to.
+        let analysis_targets = global_points_to_graph.successors(&targets);
+        if !targets.is_empty() && tcx.sess.opts.output_types.contains_key(&OutputType::Mir) {
+            global_points_to_graph.dump("points-to.dot");
+        }
 
-            // If we are generating MIR, generate the points-to graph as well.
-            if tcx.sess.opts.output_types.contains_key(&OutputType::Mir) {
-                global_points_to_graph.dump("points-to.dot");
+        for instance in instances {
+            let has_uncovered_calls = uncovered.contains(&instance)
+                && transformer.uninit_fn_ptr_calls.contains_key(&instance);
+            if analysis_targets.is_empty() && !has_uncovered_calls {
+                continue;
             }
-
-            // Instrument each instance based on the final targets we found.
-            for instance in instances {
-                // Retrieve the body with all local instrumentation passes applied.
-                let body = transformer.body(tcx, instance);
-                // Instrument for delayed UB.
-                let target_finder = InstrumentationVisitor::new(
-                    &global_points_to_graph,
-                    &analysis_targets,
-                    instance,
-                    tcx,
-                );
-                let (instrumentation_added, body) = UninitInstrumenter::run(
-                    body,
-                    instance,
-                    self.safety_check_type.clone(),
-                    self.unsupported_check_type.clone(),
-                    &mut self.mem_init_fn_cache,
-                    target_finder,
-                );
-                // If some instrumentation has been performed, update the cached body in the local transformer.
-                if instrumentation_added {
-                    modified = true;
-                    transformer.cache.entry(instance).and_modify(|transformation_result| {
-                        *transformation_result = TransformationResult(body, true);
-                    });
-                }
+            let body = transformer.body(tcx, instance);
+            let uncovered_fn_ptr_calls =
+                transformer.uninit_fn_ptr_calls.get(&instance).filter(|_| has_uncovered_calls);
+            let target_finder = InstrumentationVisitor::new(
+                &global_points_to_graph,
+                &analysis_targets,
+                uncovered_fn_ptr_calls,
+                instance,
+                tcx,
+            );
+            let (instrumentation_added, body) = UninitInstrumenter::run(
+                body,
+                instance,
+                self.safety_check_type.clone(),
+                self.unsupported_check_type.clone(),
+                &mut self.mem_init_fn_cache,
+                target_finder,
+            );
+            if instrumentation_added {
+                modified = true;
+                transformer.cache.insert(instance, TransformationResult(body, true));
             }
         }
         modified
     }
+}
+
+fn item_instance(item: &MonoItem) -> Option<Instance> {
+    match item {
+        MonoItem::Fn(instance) => Some(*instance),
+        MonoItem::Static(static_def) => {
+            let instance: Instance = (*static_def).into();
+            instance.has_body().then_some(instance)
+        }
+        MonoItem::GlobalAsm(_) => None,
+    }
+}
+
+/// Find instances with at least one entry path that points-to did not analyze.
+fn uncovered_instances(
+    call_graph: &CallGraph,
+    starting_items: &[MonoItem],
+    covered: &HashSet<Instance>,
+) -> HashSet<Instance> {
+    // The generated automatic harness body can differ from the placeholder seen by points-to.
+    let automatic_harnesses = starting_items.iter().filter(|item| {
+        matches!(item, MonoItem::Fn(instance) if matches!(
+            KaniFunction::try_from(*instance),
+            Ok(KaniFunction::Intrinsic(KaniIntrinsic::AutomaticHarness))
+        ))
+    });
+    // An implicit drop reaches its glue even if an explicit Call also reached that same glue.
+    let mut pending: Vec<_> =
+        automatic_harnesses.chain(call_graph.implicit_drop_targets()).cloned().collect();
+    pending.extend(
+        call_graph
+            .items()
+            .filter(|item| item_instance(item).is_none_or(|instance| !covered.contains(&instance)))
+            .cloned(),
+    );
+    let mut uncovered = HashSet::new();
+    while let Some(item) = pending.pop() {
+        if uncovered.insert(item.clone()) {
+            pending.extend(call_graph.successors(&item).cloned());
+        }
+    }
+    uncovered.iter().filter_map(item_instance).collect()
 }

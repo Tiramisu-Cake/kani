@@ -101,6 +101,7 @@ where
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 enum CollectionReason {
     DirectCall,
+    Drop,
     IndirectCall,
     VTableMethod,
     Static,
@@ -260,25 +261,26 @@ impl MonoItemsFnCollector<'_, '_> {
 
         // Add the destructor for the concrete type.
         let instance = Instance::resolve_drop_in_place(concrete_ty);
-        self.collect_instance(instance, false);
+        self.collect_instance(instance, CollectionReason::IndirectCall);
     }
 
     /// Collect an instance depending on how it is used (invoked directly or via fn_ptr).
-    fn collect_instance(&mut self, instance: Instance, is_direct_call: bool) {
+    fn collect_instance(&mut self, instance: Instance, reason: CollectionReason) {
+        let is_direct = matches!(reason, CollectionReason::DirectCall | CollectionReason::Drop);
         let should_collect = match instance.kind {
             InstanceKind::Virtual { .. } => {
                 // Instance definition has no body.
-                assert!(is_direct_call, "Expected direct call {instance:?}");
+                assert!(is_direct, "Expected direct call {instance:?}");
                 false
             }
             InstanceKind::LlvmIntrinsic => {
                 // LLVM intrinsics have no Rust body to collect.
-                assert!(is_direct_call, "Expected direct call {instance:?}");
+                assert!(is_direct, "Expected direct call {instance:?}");
                 false
             }
             InstanceKind::Intrinsic => {
                 // Intrinsics may have a fallback body.
-                assert!(is_direct_call, "Expected direct call {instance:?}");
+                assert!(is_direct, "Expected direct call {instance:?}");
                 // Collect the fallback body only if codegen uses it.
                 !crate::intrinsics::uses_kani_model(&instance)
             }
@@ -286,11 +288,6 @@ impl MonoItemsFnCollector<'_, '_> {
         };
         if should_collect && should_codegen_locally(&instance) {
             trace!(?instance, "collect_instance");
-            let reason = if is_direct_call {
-                CollectionReason::DirectCall
-            } else {
-                CollectionReason::IndirectCall
-            };
             self.collected.insert(CollectedItem { item: instance.into(), reason });
         }
     }
@@ -356,7 +353,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
                 let fn_kind = operand.ty(self.body.locals()).unwrap().kind();
                 if let RigidTy::FnDef(fn_def, args) = fn_kind.rigid().unwrap() {
                     let instance = Instance::resolve_for_fn_ptr(*fn_def, args).unwrap();
-                    self.collect_instance(instance, false);
+                    self.collect_instance(instance, CollectionReason::IndirectCall);
                 } else {
                     unreachable!("Expected FnDef type, but got: {:?}", fn_kind);
                 }
@@ -372,7 +369,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
                         let instance =
                             Instance::resolve_closure(*def_id, args, ClosureKind::FnOnce)
                                 .expect("failed to normalize and resolve closure during codegen");
-                        self.collect_instance(instance, false);
+                        self.collect_instance(instance, CollectionReason::IndirectCall);
                     }
                     _ => unreachable!("Unexpected type: {:?}", source_ty),
                 }
@@ -428,7 +425,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
                 let fn_ty = func.ty(self.body.locals()).unwrap();
                 if let TyKind::RigidTy(RigidTy::FnDef(fn_def, args)) = fn_ty.kind() {
                     let instance = Instance::resolve(fn_def, &args).unwrap();
-                    self.collect_instance(instance, true);
+                    self.collect_instance(instance, CollectionReason::DirectCall);
                 } else {
                     assert!(
                         matches!(fn_ty.kind().rigid(), Some(RigidTy::FnPtr(..))),
@@ -439,7 +436,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
             TerminatorKind::Drop { ref place, .. } => {
                 let place_ty = place.ty(self.body.locals()).unwrap();
                 let instance = Instance::resolve_drop_in_place(place_ty);
-                self.collect_instance(instance, true);
+                self.collect_instance(instance, CollectionReason::Drop);
             }
             TerminatorKind::InlineAsm { .. } => {
                 // We don't support inline assembly. This shall be replaced by an unsupported
@@ -469,7 +466,7 @@ impl MirVisitor for MonoItemsFnCollector<'_, '_> {
     fn visit_ty(&mut self, ty: &Ty, _: Location) {
         if let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() {
             let instance = Instance::resolve(def, &args).unwrap();
-            self.collect_instance(instance, true);
+            self.collect_instance(instance, CollectionReason::DirectCall);
         }
         self.super_ty(ty);
     }
@@ -557,6 +554,23 @@ struct Node(pub MonoItem);
 struct CollectedNode(pub CollectedItem);
 
 impl CallGraph {
+    pub(crate) fn items(&self) -> impl Iterator<Item = &MonoItem> {
+        self.nodes.iter().map(|node| &node.0)
+    }
+
+    /// Items reachable by one edge, including indirect dependencies.
+    pub(crate) fn successors(&self, item: &MonoItem) -> impl Iterator<Item = &MonoItem> {
+        self.edges.get(&Node(item.clone())).into_iter().flatten().map(|node| &node.0.item)
+    }
+
+    /// Drop glue reached without an ordinary Call terminator.
+    pub(crate) fn implicit_drop_targets(&self) -> impl Iterator<Item = &MonoItem> {
+        self.edges.values().flatten().filter_map(|node| {
+            matches!(node.0.reason, CollectionReason::Drop | CollectionReason::StaticDrop)
+                .then_some(&node.0.item)
+        })
+    }
+
     /// Add a new node into a graph.
     fn add_node(&mut self, item: MonoItem) {
         let node = Node(item);

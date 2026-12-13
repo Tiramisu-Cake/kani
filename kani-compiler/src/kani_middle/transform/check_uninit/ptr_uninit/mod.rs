@@ -18,9 +18,9 @@ use rustc_public::rustc_internal;
 use rustc_public::{
     CrateDef,
     mir::{Body, Mutability, Place, mono::Instance},
-    ty::{FnDef, GenericArgs, Ty},
+    ty::{FnDef, GenericArgs, Span, Ty},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use tracing::trace;
 use uninit_visitor::CheckUninitVisitor;
@@ -36,6 +36,8 @@ pub struct UninitPass {
     pub mem_init_fn_cache: HashMap<KaniFunction, FnDef>,
     /// Whether this codegen unit has explicit stubs.
     pub has_stubs: bool,
+    /// Indirect calls in the last body that rely on points-to coverage.
+    pub fn_ptr_calls: HashSet<Span>,
 }
 
 impl TransformPass for UninitPass {
@@ -73,10 +75,14 @@ impl TransformPass for UninitPass {
             self.safety_check_type.clone(),
             self.unsupported_check_type.clone(),
             &mut self.mem_init_fn_cache,
-            CheckUninitVisitor::new(tcx, instance, self.has_stubs),
+            CheckUninitVisitor::new(tcx, instance, self.has_stubs, &mut self.fn_ptr_calls),
         );
 
         (changed || instrumentation_added, body)
+    }
+
+    fn take_uninit_fn_ptr_calls(&mut self) -> HashSet<Span> {
+        std::mem::take(&mut self.fn_ptr_calls)
     }
 }
 
