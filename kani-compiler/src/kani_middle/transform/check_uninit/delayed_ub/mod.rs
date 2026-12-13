@@ -135,7 +135,8 @@ impl GlobalPass for DelayedUbPass {
             let uncovered_calls = transformer
                 .uninit_fn_ptr_calls
                 .get(&instance)
-                .filter(|_| uncovered.contains(&MonoItem::Fn(instance)));
+                .filter(|_| uncovered.contains(&MonoItem::Fn(instance)))
+                .cloned();
             if analysis_targets.is_empty() && uncovered_calls.is_none() {
                 continue;
             }
@@ -145,7 +146,7 @@ impl GlobalPass for DelayedUbPass {
             let target_finder = InstrumentationVisitor::new(
                 &global_points_to_graph,
                 &analysis_targets,
-                uncovered_calls,
+                uncovered_calls.as_ref(),
                 instance,
                 tcx,
             );
