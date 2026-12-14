@@ -87,11 +87,18 @@ jobs:
       - name: Built tools identity
         run: |
           source kani-pin/kani-dependencies
-          kani-pin/scripts/kani --version
-          cbmc --version
+          mkdir -p build/fx752
+          {
+            kani-pin/scripts/kani --version
+            cbmc --version
+            goto-instrument --version
+            sha256sum "$(command -v cbmc)" "$(command -v goto-instrument)" "$(command -v goto-cc)"
+            # Kani's own binaries; informative only, so a miss does not stop the run.
+            find kani-pin/target -maxdepth 4 -type f -perm -u+x \
+              \( -name kani-driver -o -name kani-compiler -o -name 'libkani*' \) \
+              -exec sha256sum {} + || true
+          } 2>&1 | tee build/fx752/tools.txt
           cbmc --version | grep -q "(cbmc-$CBMC_VERSION)"
-          goto-instrument --version
-          sha256sum "$(command -v cbmc)" "$(command -v goto-instrument)" "$(command -v goto-cc)"
           df -h /
 
       - name: Points-to sets

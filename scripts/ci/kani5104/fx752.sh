@@ -21,7 +21,7 @@
 # workflow (scripts/run-kani.sh: unstable features, `--no-assert-contracts`, `--exact`,
 # `--output-format=terse`, `--cbmc-args --object-bits 12`), one harness at a time. The controls
 # f7_min and rows_each_mut (f7.rs, rows.rs here) run as single files with the same output format
-# and `--cbmc-args`.
+# and `--cbmc-args`; Kani's pin needs `-Z unstable-options` for `--cbmc-args` outside verify-std.
 #
 # OUT/cases.tsv: one line per case. OUT/scan-summary.tsv: dereferences per case (see
 # fx752-scan.py). OUT/flagged.tsv: the flagged dereferences.
@@ -171,7 +171,8 @@ for entry in f7:f7_min rows:rows_each_mut; do
     mkdir -p "$out/control-$harness"
     status=0
     (cd "$work" && RUSTFLAGS="--edition=2021" timeout 1800 "$KANI" "$dir/$fixture.rs" \
-        --harness "$harness" --exact --jobs=1 --output-format=terse --keep-temps --verbose \
+        -Z unstable-options --harness "$harness" --exact --jobs=1 --output-format=terse \
+        --keep-temps --verbose \
         --target-dir "$work/control-$harness" --cbmc-args --object-bits 12) \
         > "$out/control-$harness/kani.log" 2>&1 || status=$?
     printf 'kani %s exit=%s\n' "$harness" "$status"
