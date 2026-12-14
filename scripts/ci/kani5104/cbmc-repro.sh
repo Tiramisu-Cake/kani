@@ -9,6 +9,8 @@
 #   artifact).
 # Run 48999685622 (commit 8ff6345c92) ran the other programs in repro/ and c/, and the GOTO
 # binaries.
+# The predictions are those for CBMC 6.11.0. With EXPECT_FIXED=1 (a CBMC with a fix for the
+# false reads, such as cbmc#9388) every prediction is SUCCESS. The m_* probes have none.
 #
 # Each program runs with a few option sets. A verdict run adds one line to OUT/results.tsv:
 # case, run, exit status, CBMC verdict line, status of the target property, status of its
@@ -51,6 +53,9 @@ reach_of() {
 run() {
     local case_name=$1 name=$2 input=$3 target=$4 reach_id=$5 predicted=$6
     shift 6
+    if [[ ${EXPECT_FIXED:-0} == 1 && "$predicted" != - ]]; then
+        predicted=SUCCESS
+    fi
     local log="$out/$case_name/$name.txt" status verdict target_status reach_status=-
     mkdir -p "$out/$case_name"
     local command=(cbmc "$@" "$input")
@@ -93,6 +98,10 @@ c_cases=(
     f1_fn_split:repro/f1_fn_split.c:FAILURE,FAILURE,SUCCESS,SUCCESS,SUCCESS
     f1_typed_offset:repro/f1_typed_offset.c:SUCCESS,SUCCESS,SUCCESS,SUCCESS,SUCCESS
     f2_rows_whole:repro/f2_rows_whole.c:FAILURE,FAILURE,FAILURE,FAILURE,FAILURE
+    f2_rows_char:repro/f2_rows_char.c:FAILURE,FAILURE,FAILURE,FAILURE,FAILURE
+    m_root_first:repro/m_root_first.c:-,-,-,-,-
+    m_other_root:repro/m_other_root.c:-,-,-,-,-
+    m_same_root:repro/m_same_root.c:-,-,-,-,-
 )
 for entry in "${c_cases[@]}"; do
     IFS=: read -r name file predictions <<< "$entry"

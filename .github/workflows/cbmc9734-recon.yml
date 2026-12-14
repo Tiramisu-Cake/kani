@@ -1,0 +1,145 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+#
+# The CBMC reproducers of issue 5104 (diffblue/cbmc#9734) on CBMC built from source at four
+# revisions, plus the CBMC 6.11.0 release as a control of this setup against runs 48999685622
+# and 49097907339:
+# - develop:       diffblue/cbmc develop at d3af488efe;
+# - pr9633:        head of diffblue/cbmc#9633 (pointer comparisons decided from value sets);
+# - pr9388:        head of diffblue/cbmc#9388 (constant offsets into one object in dereferencing);
+# - pr9633-9388:   the head of #9633 with the change of #9388 applied (tree 79f762359b).
+# Kani itself is not built.
+name: CBMC 9734 recon
+on:
+  push:
+    branches:
+      - uninit-ci/cbmc9734-recon-20261214
+
+permissions:
+  contents: read
+
+env:
+  NO_COLOR: '1'
+
+jobs:
+  reproducers:
+    if: github.ref == 'refs/heads/uninit-ci/cbmc9734-recon-20261214'
+    name: ${{ matrix.rev }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rev: release-6.11.0
+            expect_fixed: '0'
+          - rev: develop
+            expect_fixed: '0'
+          - rev: pr9633
+            expect_fixed: '0'
+          - rev: pr9388
+            expect_fixed: '1'
+          - rev: pr9633-9388
+            expect_fixed: '1'
+    defaults:
+      run:
+        shell: bash
+    env:
+      REV: ${{ matrix.rev }}
+      DEVELOP_SHA: d3af488efe80dfc820c79b6563ab8d2f4d862511
+      PR9633_SHA: 7ad54fb50f228a664b46afdb802c005bee532921
+      PR9388_SHA: a2a2ee488b6ad4eb1364b2cab57c9cea431811e9
+      PR9388_PARENT: 74018059b1faf9927531167633890820e0dd517e
+      MERGED_TREE: 79f762359bc0e63fadf3be4b2a8d4a3de3ff61c4
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s rev=%s\n' "$GITHUB_REF" "$REV"
+          git log -3 --format='commit=%H tree=%T parent=%P %s'
+          sha256sum .github/workflows/cbmc9734-recon.yml scripts/ci/kani5104/cbmc-repro.sh \
+            scripts/ci/kani5104/repro/*.c scripts/ci/kani5104/goto/*.goto
+
+      # The CBMC release that Kani's setup installs on Ubuntu, as in run 48999685622.
+      - name: Install CBMC release
+        if: matrix.rev == 'release-6.11.0'
+        run: |
+          ./scripts/setup/ubuntu/install_cbmc.sh
+          source kani-dependencies
+          cbmc --version | grep -q "(cbmc-$CBMC_VERSION)"
+          mkdir -p "$RUNNER_TEMP/cbmc-bin"
+          ln -s "$(command -v cbmc)" "$RUNNER_TEMP/cbmc-bin/cbmc"
+
+      - name: Fetch CBMC sources
+        if: matrix.rev != 'release-6.11.0'
+        run: |
+          set -x
+          src="$RUNNER_TEMP/cbmc-src"
+          git init -q "$src"
+          cd "$src"
+          git remote add origin https://github.com/diffblue/cbmc.git
+          # fetch SHA [DEPTH]: the commit SHA, by itself; refuses anything else.
+          fetch() {
+            git fetch -q --no-tags --depth "${2:-1}" origin "$1"
+            test "$(git rev-parse FETCH_HEAD)" = "$1"
+          }
+          case "$REV" in
+            develop) fetch "$DEVELOP_SHA"; git checkout -q --detach "$DEVELOP_SHA" ;;
+            pr9633) fetch "$PR9633_SHA"; git checkout -q --detach "$PR9633_SHA" ;;
+            pr9388) fetch "$PR9388_SHA"; git checkout -q --detach "$PR9388_SHA" ;;
+            pr9633-9388)
+              fetch "$PR9388_SHA" 2
+              test "$(git rev-parse "$PR9388_SHA^")" = "$PR9388_PARENT"
+              fetch "$PR9633_SHA"
+              git checkout -q --detach "$PR9633_SHA"
+              git diff --binary "$PR9388_SHA^" "$PR9388_SHA" | git apply --index
+              test "$(git write-tree)" = "$MERGED_TREE"
+              ;;
+            *) exit 1 ;;
+          esac
+          git log -1 --format='cbmc commit=%H tree=%T %s'
+          printf 'cbmc worktree tree=%s\n' "$(git write-tree)"
+          git status --short
+
+      - name: Build CBMC
+        if: matrix.rev != 'release-6.11.0'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends flex bison ninja-build
+          src="$RUNNER_TEMP/cbmc-src"
+          cmake -S "$src" -B "$src/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_JBMC=OFF -Dsat_impl="minisat2;cadical"
+          ninja -C "$src/build" cbmc
+          mkdir -p "$RUNNER_TEMP/cbmc-bin"
+          ln -s "$src/build/bin/cbmc" "$RUNNER_TEMP/cbmc-bin/cbmc"
+
+      - name: CBMC identity
+        run: |
+          export PATH="$RUNNER_TEMP/cbmc-bin:$PATH"
+          command -v cbmc
+          cbmc --version
+          sha256sum "$(readlink -f "$(command -v cbmc)")"
+
+      - name: Run reproducers
+        run: |
+          export PATH="$RUNNER_TEMP/cbmc-bin:$PATH"
+          out="$GITHUB_WORKSPACE/build/cbmc9734/$REV"
+          mkdir -p "$out"
+          cbmc --version > "$out/cbmc-version.txt"
+          EXPECT_FIXED=${{ matrix.expect_fixed }} RUN_GOTO=1 \
+            scripts/ci/kani5104/cbmc-repro.sh "$out"
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cbmc9734-${{ matrix.rev }}
+          path: build/cbmc9734
+          if-no-files-found: warn
