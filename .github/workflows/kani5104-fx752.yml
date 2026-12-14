@@ -1,0 +1,113 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani 5104 points-to sets of verify-std array fixtures
+# Builds the Kani commit that verify-rust-std pins at the head below, as its scripts/run-kani.sh
+# does, and runs scripts/ci/kani5104/fx752.sh. Nothing here changes verify-rust-std.
+on:
+  push:
+    branches:
+      - uninit-ci/kani5104-fx752-20261214
+
+permissions:
+  contents: read
+
+env:
+  NO_COLOR: '1'
+  CARGO_TERM_COLOR: never
+  VRS_REPOSITORY: Tiramisu-Cake/verify-rust-std
+  VRS_COMMIT: ba127f03ae0e850257ffa8f280a82c53b784b289
+  KANI_COMMIT: 87c87010eda7797d7fa14033ca68bcbe17184a63
+
+jobs:
+  fx752:
+    if: github.ref == 'refs/heads/uninit-ci/kani5104-fx752-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # As in verify-rust-std's workflow.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /usr/local/.ghcup
+          df -h /
+
+      - name: Checkout scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'ref=%s\n' "$GITHUB_REF"
+          git log -2 --format='commit=%H tree=%T parent=%P %s'
+          sha256sum .github/workflows/kani5104-fx752.yml scripts/ci/kani5104/fx752.sh \
+            scripts/ci/kani5104/fx752-scan.py scripts/ci/kani5104/f7.rs scripts/ci/kani5104/rows.rs
+
+      - name: Checkout verify-rust-std
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: ${{ env.VRS_REPOSITORY }}
+          ref: ${{ env.VRS_COMMIT }}
+          path: vrs
+          submodules: true
+          persist-credentials: false
+
+      # The pin must be the one of tool_config/kani-version.toml at that head. The checkout and
+      # submodules follow run-kani.sh's setup_kani_repo.
+      - name: Checkout pinned Kani
+        run: |
+          test "$(git -C vrs rev-parse HEAD)" = "$VRS_COMMIT"
+          pinned=$(sed -n 's/^commit *= *"\(.*\)"/\1/p' vrs/tool_config/kani-version.toml)
+          printf 'kani-version.toml commit=%s\n' "$pinned"
+          test "$pinned" = "$KANI_COMMIT"
+          mkdir kani-pin
+          cd kani-pin
+          git init -q .
+          git remote add origin https://github.com/model-checking/kani.git
+          git fetch --depth 1 origin "$KANI_COMMIT" --quiet
+          git checkout "$KANI_COMMIT" --quiet
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive --depth 1 --quiet
+          test "$(git rev-parse HEAD)" = "$KANI_COMMIT"
+          cat kani-dependencies rust-toolchain.toml
+
+      - name: Install Kani dependencies
+        working-directory: kani-pin
+        run: ./scripts/setup/ubuntu/install_deps.sh
+
+      - name: Build Kani
+        working-directory: kani-pin
+        run: cargo build-dev --release
+
+      - name: Built tools identity
+        run: |
+          source kani-pin/kani-dependencies
+          kani-pin/scripts/kani --version
+          cbmc --version
+          cbmc --version | grep -q "(cbmc-$CBMC_VERSION)"
+          goto-instrument --version
+          sha256sum "$(command -v cbmc)" "$(command -v goto-instrument)" "$(command -v goto-cc)"
+          df -h /
+
+      - name: Points-to sets
+        run: |
+          KANI="$GITHUB_WORKSPACE/kani-pin/scripts/kani" VRS="$GITHUB_WORKSPACE/vrs" \
+            FX752_WORK="$RUNNER_TEMP/fx752" \
+            scripts/ci/kani5104/fx752.sh "$GITHUB_WORKSPACE/build/fx752"
+
+      - name: Artifact size
+        if: always()
+        run: du -ah build/fx752 2>/dev/null | sort -h | tail -40
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kani5104-fx752
+          path: build/fx752
+          if-no-files-found: warn

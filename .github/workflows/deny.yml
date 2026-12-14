@@ -15,6 +15,7 @@ on:
     branches:
       - '**'
       - '!uninit-ci/kani5104-loc-20261212'
+      - '!uninit-ci/kani5104-fx752-20261214'
 
 jobs:
   audit:
