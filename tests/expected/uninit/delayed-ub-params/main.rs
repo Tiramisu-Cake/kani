@@ -83,8 +83,8 @@ fn target_padding_read() {
 /// target. A raw borrow would mark `pair` by its layout in the local checks.
 #[inline(never)]
 fn read_param<T: Copy>(pair: (u8, u32)) -> T {
-    let start = unsafe { std::mem::transmute::<&(u8, u32), *const T>(&pair) };
-    unsafe { *start }
+    let start = unsafe { std::mem::transmute::<&(u8, u32), *const [u8; 8]>(&pair) };
+    unsafe { *(start as *const T) }
 }
 
 /// Byte 0 of `(u8, u32)` is a data byte in either field order.
