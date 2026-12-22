@@ -1,0 +1,123 @@
+# Copyright Kani Contributors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+name: Kani 5263 Uninit Quick
+on:
+  push:
+    branches:
+      - uninit-ci/kani5263-r4
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  NO_COLOR: '1'
+  PR_HEAD: d95ea96c929b6135121e1b5f9bb9c47dd67a71f3
+
+jobs:
+  uninit:
+    if: github.repository == 'Tiramisu-Cake/kani' && github.ref == 'refs/heads/uninit-ci/kani5263-r4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Kani
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PR_HEAD"
+          git diff --exit-code "$PR_HEAD" HEAD -- . ':(exclude).github/workflows'
+          git log -1 --format='commit=%H%ntree=%T%nparent=%P'
+          test -z "$(git status --porcelain)"
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts" >> "$GITHUB_PATH"
+
+      - name: Set up Kani dependencies
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: ubuntu-24.04
+
+      - name: Format
+        run: ./scripts/kani-fmt.sh --check
+
+      - name: Build Kani
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo build-dev
+
+      - name: Clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Expected uninit tests
+        id: expected
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani5263-expected"
+          mkdir -p "$output"
+          if cargo run -p compiletest --quiet -- --suite expected --mode expected uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            2>&1 | tee "$output/compiletest.txt"; then
+            status=0
+          else
+            status=1
+          fi
+          awk '/^test .* \.\.\. FAILED$/ { gsub(/%/, "%25"); printf "::error title=Fixture failed::%s\n", $0 }' \
+            "$output/compiletest.txt"
+          grep -Fx 'test [expected] expected/uninit/delayed-ub-params/main.rs ... ok' \
+            "$output/compiletest.txt" || status=1
+          exit "$status"
+
+      - name: Per-harness results of the new fixture
+        if: ${{ !cancelled() && steps.expected.outcome != 'skipped' }}
+        run: |
+          out=$(find "$RUNNER_TEMP/kani5263-expected" -path '*delayed-ub-params*' -name '*.out' | head -1)
+          test -r "$out"
+          grep -E '^(Checking harness |VERIFICATION:- |Failed Checks: |Complete - )' "$out" \
+            | while IFS= read -r line; do printf '::notice title=delayed-ub-params::%s\n' "${line//%/%25}"; done
+
+      - name: Kani Uninit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani5263-kani"
+          mkdir -p "$output"
+          if cargo run -p compiletest --quiet -- --suite kani --mode kani Uninit/ \
+            --color never --force-rerun --no-fail-fast --build-base "$output" --timeout 2400 \
+            2>&1 | tee "$output/compiletest.txt"; then
+            status=0
+          else
+            status=1
+          fi
+          awk '/^test .* \.\.\. FAILED$/ { gsub(/%/, "%25"); printf "::error title=Fixture failed::%s\n", $0 }' \
+            "$output/compiletest.txt"
+          exit "$status"
+
+      - name: Other fixtures with uninit checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          output="$RUNNER_TEMP/kani5263-other"
+          mkdir -p "$output"
+          status=0
+          run_suite() {
+            local suite=$1 mode=$2
+            shift 2
+            if ! cargo run -p compiletest --quiet -- --suite "$suite" --mode "$mode" "$@" \
+              --color never --force-rerun --no-fail-fast --build-base "$output/$suite" --timeout 2400 \
+              2>&1 | tee -a "$output/compiletest.txt"; then
+              status=1
+            fi
+          }
+          run_suite expected expected arbitrary/ptrs function-contract/modifies_fat_pointer quantifier-capture
+          run_suite kani kani Quantifiers/
+          run_suite ui expected explicit-tail-calls quantifier-safety-checks
+          run_suite script-based-pre exec delayed-shared-body mem-init-reinstrumentation
+          awk '/^test .* \.\.\. FAILED$/ { gsub(/%/, "%25"); printf "::error title=Fixture failed::%s\n", $0 }' \
+            "$output/compiletest.txt"
+          exit "$status"
